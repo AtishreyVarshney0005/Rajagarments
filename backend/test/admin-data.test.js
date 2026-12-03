@@ -10,12 +10,13 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), "raja-garments-test-"));
 process.env.DATABASE_PATH = join(temporaryDirectory, "test.sqlite");
 process.env.UPLOADS_PATH = join(temporaryDirectory, "uploads");
 
-const [{ db }, catalog, orders, carousel, auth] = await Promise.all([
+const [{ db }, catalog, orders, carousel, auth, customerAccounts] = await Promise.all([
   import("../src/db.js"),
   import("../src/catalog.js"),
   import("../src/orders.js"),
   import("../src/carousel.js"),
   import("../src/auth.js"),
+  import("../src/customer-accounts.js"),
 ]);
 
 after(() => {
@@ -90,4 +91,39 @@ test("owner password hashes verify without storing plaintext", async () => {
   const encoded = `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
   assert.equal(await auth.verifyOwnerPassword(password, encoded), true);
   assert.equal(await auth.verifyOwnerPassword("incorrect password", encoded), false);
+});
+
+test("customer accounts use email sign-in and appear in the admin customer list", async () => {
+  const account = await customerAccounts.createCustomerAccount({
+    name: "Raja Customer",
+    email: "Customer@Example.com ",
+    password: "correct horse battery staple",
+  });
+
+  assert.equal(account.email, "customer@example.com");
+  assert.equal("password_hash" in account, false);
+  assert.equal(await customerAccounts.authenticateCustomerAccount(
+    "CUSTOMER@example.com",
+    "incorrect password",
+  ), null);
+
+  const signedIn = await customerAccounts.authenticateCustomerAccount(
+    "customer@example.com",
+    "correct horse battery staple",
+  );
+  assert.equal(signedIn.name, "Raja Customer");
+  assert.equal(orders.getCustomers().some((customer) =>
+    customer.email === "customer@example.com" &&
+    customer.registered
+  ), true);
+  await assert.rejects(() => customerAccounts.createCustomerAccount({
+    name: "Duplicate",
+    email: "customer@example.com",
+    password: "correct horse battery staple",
+  }), { code: "EMAIL_IN_USE" });
+  await assert.rejects(() => customerAccounts.createCustomerAccount({
+    name: "Short password",
+    email: "short@example.com",
+    password: "short",
+  }), /between 8 and 128 characters/);
 });

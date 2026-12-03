@@ -68,6 +68,23 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     const unauthenticated = await fetch(`${baseUrl}/api/admin/summary`);
     assert.equal(unauthenticated.status, 401);
 
+    const localhostSignup = await fetch(`${baseUrl}/api/auth/customer/signup`, {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+        Cookie: anonymousCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({
+        name: "Test Customer",
+        email: "invalid-email",
+        password: "customer password 42",
+      }),
+    });
+    assert.equal(localhostSignup.status, 400);
+    assert.equal((await localhostSignup.json()).error, "Enter a valid email address.");
+
     const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
       headers: {
@@ -100,6 +117,72 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     const bootstrap = await bootstrapResponse.json();
     assert.equal(bootstrap.products.length, 1);
     assert.equal(bootstrap.carousel.length, 1);
+
+    const customerCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
+    const customerAnonymousCookie = customerCsrfResponse.headers.get("set-cookie").split(";")[0];
+    const { csrfToken: customerCsrfToken } = await customerCsrfResponse.json();
+    const signupResponse = await fetch(`${baseUrl}/api/auth/customer/signup`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: customerAnonymousCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": customerCsrfToken,
+      },
+      body: JSON.stringify({
+        name: "Test Customer",
+        email: "Customer@Example.com",
+        password: "customer password 42",
+      }),
+    });
+    assert.equal(signupResponse.status, 201);
+    const signup = await signupResponse.json();
+    const customerCookie = signupResponse.headers.get("set-cookie").split(";")[0];
+    assert.equal(signup.customer.email, "customer@example.com");
+    assert.equal("password_hash" in signup.customer, false);
+
+    const currentCustomerResponse = await fetch(`${baseUrl}/api/auth/customer/me`, {
+      headers: { Cookie: customerCookie },
+    });
+    assert.equal((await currentCustomerResponse.json()).customer.name, "Test Customer");
+
+    const adminCustomersResponse = await fetch(`${baseUrl}/api/admin/customers`, {
+      headers: { Cookie: ownerCookie },
+    });
+    const adminCustomers = await adminCustomersResponse.json();
+    assert.equal(adminCustomersResponse.status, 200);
+    assert.equal(adminCustomers.some((customer) =>
+      customer.email === "customer@example.com" &&
+      customer.name === "Test Customer" &&
+      customer.registered &&
+      Boolean(customer.createdAt) &&
+      Boolean(customer.lastLoginAt)
+    ), true);
+
+    const customerLogoutResponse = await fetch(`${baseUrl}/api/auth/customer/logout`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: customerCookie,
+        "X-CSRF-Token": signup.csrfToken,
+      },
+    });
+    assert.equal(customerLogoutResponse.status, 200);
+
+    const reloginCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
+    const reloginCookie = reloginCsrfResponse.headers.get("set-cookie").split(";")[0];
+    const { csrfToken: reloginCsrfToken } = await reloginCsrfResponse.json();
+    const customerLoginResponse = await fetch(`${baseUrl}/api/auth/customer/login`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: reloginCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": reloginCsrfToken,
+      },
+      body: JSON.stringify({ email: "customer@example.com", password: "customer password 42" }),
+    });
+    assert.equal(customerLoginResponse.status, 200);
 
     const carouselForm = new FormData();
     carouselForm.append("slides", JSON.stringify([{

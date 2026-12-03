@@ -10,10 +10,15 @@ import {
   createLoginRateLimitCleanup,
   getCurrentOwner,
   issueCsrfToken,
+  getCurrentCustomer,
   loginOwner,
+  loginCustomer,
+  logoutCustomer,
   logoutOwner,
   requireOwner,
+  requireCustomer,
   requireTrustedMutation,
+  signupCustomer,
   validateOwnerPasswordHash,
 } from "./auth.js";
 import {
@@ -68,6 +73,10 @@ app.get("/api/auth/csrf", (request, response, next) => issueCsrfToken(request, r
 app.get("/api/auth/me", getCurrentOwner);
 app.post("/api/auth/login", (request, response) => loginOwner(request, response, secureCookies));
 app.post("/api/auth/logout", requireOwner, (request, response) => logoutOwner(request, response, secureCookies));
+app.get("/api/auth/customer/me", getCurrentCustomer);
+app.post("/api/auth/customer/signup", (request, response, next) => signupCustomer(request, response, secureCookies, next));
+app.post("/api/auth/customer/login", (request, response) => loginCustomer(request, response, secureCookies));
+app.post("/api/auth/customer/logout", requireCustomer, (request, response) => logoutCustomer(request, response, secureCookies));
 
 app.get("/api/storefront/catalog", (request, response) => {
   response.json({ products: getProducts(), categories: getCategories().map((category) => category.name) });

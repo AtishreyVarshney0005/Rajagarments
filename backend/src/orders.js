@@ -137,7 +137,12 @@ export function replaceOrders(orders) {
 }
 
 export function getCustomers() {
-  return db.prepare(`
+  const registeredAccounts = db.prepare(`
+    SELECT id, name, email, created_at, last_login_at
+    FROM customer_accounts
+    ORDER BY created_at DESC, id DESC
+  `).all();
+  const orderCustomers = db.prepare(`
     SELECT
       customer_name AS name,
       customer_email AS email,
@@ -152,14 +157,45 @@ export function getCustomers() {
       ELSE customer_name
     END)
     ORDER BY last_order DESC
-  `).all().map((customer) => ({
-    name: customer.name,
-    email: customer.email,
-    phone: customer.phone,
-    orderCount: customer.order_count,
-    spend: customer.paid_total || 0,
-    lastOrder: new Date(`${customer.last_order.replace(" ", "T")}Z`).toISOString(),
-  }));
+  `).all();
+  const ordersByEmail = new Map(
+    orderCustomers
+      .filter((customer) => customer.email)
+      .map((customer) => [customer.email.toLowerCase(), customer]),
+  );
+  const customers = registeredAccounts.map((account) => {
+    const orders = ordersByEmail.get(account.email.toLowerCase());
+    if (orders) ordersByEmail.delete(account.email.toLowerCase());
+    return {
+      name: account.name,
+      email: account.email,
+      phone: orders?.phone || "",
+      orderCount: orders?.order_count || 0,
+      spend: orders?.paid_total || 0,
+      lastOrder: orders?.last_order
+        ? new Date(`${orders.last_order.replace(" ", "T")}Z`).toISOString()
+        : null,
+      registered: true,
+      createdAt: new Date(`${account.created_at.replace(" ", "T")}Z`).toISOString(),
+      lastLoginAt: new Date(`${account.last_login_at.replace(" ", "T")}Z`).toISOString(),
+    };
+  });
+
+  orderCustomers
+    .filter((customer) => !customer.email || ordersByEmail.has(customer.email.toLowerCase()))
+    .forEach((customer) => customers.push({
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+      orderCount: customer.order_count,
+      spend: customer.paid_total || 0,
+      lastOrder: new Date(`${customer.last_order.replace(" ", "T")}Z`).toISOString(),
+      registered: false,
+      createdAt: null,
+      lastLoginAt: null,
+    }));
+
+  return customers;
 }
 
 export function getDashboardSummary() {
@@ -172,21 +208,7 @@ export function getDashboardSummary() {
   const categories = db.prepare("SELECT COUNT(*) AS count FROM categories").get().count;
   const orders = db.prepare("SELECT COUNT(*) AS count FROM orders").get().count;
   const sales = db.prepare("SELECT COALESCE(SUM(total), 0) AS total FROM orders WHERE payment_status = 'Paid'").get().total;
-  const customers = db.prepare(`
-    SELECT COUNT(*) AS count FROM (
-      SELECT lower(CASE
-        WHEN customer_email <> '' THEN customer_email
-        WHEN customer_phone <> '' THEN customer_phone
-        ELSE customer_name
-      END)
-      FROM orders
-      GROUP BY lower(CASE
-        WHEN customer_email <> '' THEN customer_email
-        WHEN customer_phone <> '' THEN customer_phone
-        ELSE customer_name
-      END)
-    )
-  `).get().count;
+  const customers = getCustomers().length;
   return {
     productCount: products.count,
     categoryCount: categories,

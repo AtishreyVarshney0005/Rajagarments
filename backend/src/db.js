@@ -15,6 +15,11 @@ export const db = new DatabaseSync(databasePath);
 
 db.exec(readFileSync(resolve(backendDirectory, "..", "database", "schema.sql"), "utf8"));
 
+const sessionColumns = db.prepare("PRAGMA table_info(sessions)").all();
+if (!sessionColumns.some((column) => column.name === "customer_id")) {
+  db.exec("ALTER TABLE sessions ADD COLUMN customer_id TEXT");
+}
+
 export function withTransaction(callback) {
   db.exec("BEGIN IMMEDIATE");
   try {
