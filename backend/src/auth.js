@@ -1,0 +1,184 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { db } from "./db.js";
+
+const scryptAsync = promisify(scrypt);
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const COOKIE_NAME = "raja_admin_session";
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 5;
+const loginAttempts = new Map();
+
+function hashSessionToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function readCookie(request, name) {
+  const cookies = request.headers.cookie || "";
+  const entry = cookies.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  return entry ? decodeURIComponent(entry.slice(name.length + 1)) : "";
+}
+
+function sessionCookie(token, secure) {
+  const secureAttribute = secure ? "; Secure" : "";
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${secureAttribute}`;
+}
+
+function clearSessionCookie(secure) {
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? "; Secure" : ""}`;
+}
+
+function createSession(ownerId = null) {
+  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
+  const token = randomBytes(32).toString("base64url");
+  const csrfToken = randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  db.prepare(`
+    INSERT INTO sessions(session_hash, csrf_token, owner_id, expires_at)
+    VALUES (?, ?, ?, ?)
+  `).run(hashSessionToken(token), csrfToken, ownerId, expiresAt);
+  return { token, csrfToken, ownerId, expiresAt };
+}
+
+function findSession(token) {
+  if (!token || token.length > 200) return null;
+  const session = db.prepare(`
+    SELECT session_hash, csrf_token, owner_id, expires_at
+    FROM sessions
+    WHERE session_hash = ?
+  `).get(hashSessionToken(token));
+  if (!session) return null;
+  if (session.expires_at <= Date.now()) {
+    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(session.session_hash);
+    return null;
+  }
+  return session;
+}
+
+function passwordParts(encoded) {
+  const parts = encoded.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt" ||
+      !/^(?:[a-f0-9]{2}){16,64}$/i.test(parts[1]) ||
+      !/^(?:[a-f0-9]{2}){32,128}$/i.test(parts[2])) {
+    throw new Error("ADMIN_PASSWORD_HASH must use the format produced by npm run hash-password.");
+  }
+  return { salt: Buffer.from(parts[1], "hex"), expected: Buffer.from(parts[2], "hex") };
+}
+
+export function validateOwnerPasswordHash(encodedHash) {
+  passwordParts(encodedHash);
+}
+
+export async function verifyOwnerPassword(password, encodedHash) {
+  const { salt, expected } = passwordParts(encodedHash);
+  const actual = await scryptAsync(password, salt, expected.length, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return timingSafeEqual(actual, expected);
+}
+
+export function attachSession(request, response, next) {
+  try {
+    request.session = findSession(readCookie(request, COOKIE_NAME));
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function issueCsrfToken(request, response, secure, next) {
+  try {
+    const session = request.session || createSession();
+    response.setHeader("Set-Cookie", sessionCookie(
+      request.session ? readCookie(request, COOKIE_NAME) : session.token,
+      secure,
+    ));
+    response.json({ csrfToken: session.csrfToken });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function requireTrustedMutation(request, response, next) {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next();
+
+  const expectedOrigin = process.env.APP_ORIGIN || "http://127.0.0.1:5173";
+  if (request.get("origin") !== expectedOrigin) {
+    return response.status(403).json({ error: "Request origin is not allowed." });
+  }
+  if (!request.session || request.get("x-csrf-token") !== request.session.csrf_token) {
+    return response.status(403).json({ error: "Session expired. Refresh the page and try again." });
+  }
+  return next();
+}
+
+export function requireOwner(request, response, next) {
+  const configuredOwnerId = process.env.ADMIN_USER_ID;
+  if (!request.session?.owner_id || request.session.owner_id !== configuredOwnerId) {
+    return response.status(401).json({ error: "Owner sign-in required." });
+  }
+  return next();
+}
+
+export function getCurrentOwner(request, response) {
+  if (!request.session?.owner_id || request.session.owner_id !== process.env.ADMIN_USER_ID) {
+    return response.json({ authenticated: false });
+  }
+  return response.json({ authenticated: true, userId: request.session.owner_id });
+}
+
+export async function loginOwner(request, response, secure) {
+  const now = Date.now();
+  const address = request.ip || "unknown";
+  const attempt = loginAttempts.get(address);
+  if (attempt && now - attempt.startedAt < LOGIN_WINDOW_MS && attempt.count >= LOGIN_MAX_ATTEMPTS) {
+    return response.status(429).json({ error: "Too many sign-in attempts. Try again in 15 minutes." });
+  }
+  if (!attempt || now - attempt.startedAt >= LOGIN_WINDOW_MS) {
+    loginAttempts.set(address, { startedAt: now, count: 0 });
+  }
+
+  const userId = typeof request.body?.userId === "string" ? request.body.userId.trim() : "";
+  const password = typeof request.body?.password === "string" ? request.body.password : "";
+  if (!userId || userId.length > 128 || password.length > 1024) {
+    const current = loginAttempts.get(address);
+    loginAttempts.set(address, { ...current, count: (current?.count || 0) + 1 });
+    return response.status(401).json({ error: "User ID or password is incorrect." });
+  }
+  let validPassword = false;
+  try {
+    validPassword = await verifyOwnerPassword(password, process.env.ADMIN_PASSWORD_HASH || "");
+  } catch (error) {
+    return response.status(500).json({ error: "Owner credentials are not configured correctly." });
+  }
+
+  if (userId !== process.env.ADMIN_USER_ID || !validPassword) {
+    const current = loginAttempts.get(address);
+    loginAttempts.set(address, { ...current, count: (current?.count || 0) + 1 });
+    return response.status(401).json({ error: "User ID or password is incorrect." });
+  }
+
+  loginAttempts.delete(address);
+  if (request.session) {
+    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+  }
+  const session = createSession(userId);
+  response.setHeader("Set-Cookie", sessionCookie(session.token, secure));
+  return response.json({ authenticated: true, userId, csrfToken: session.csrfToken });
+}
+
+export function logoutOwner(request, response, secure) {
+  if (request.session) {
+    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+  }
+  response.setHeader("Set-Cookie", clearSessionCookie(secure));
+  response.json({ authenticated: false });
+}
+
+export function createLoginRateLimitCleanup() {
+  const timer = setInterval(() => {
+    const cutoff = Date.now() - LOGIN_WINDOW_MS;
+    for (const [address, attempt] of loginAttempts) {
+      if (attempt.startedAt < cutoff) loginAttempts.delete(address);
+    }
+  }, LOGIN_WINDOW_MS);
+  timer.unref();
+}

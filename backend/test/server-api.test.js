@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { promisify } from "node:util";
+import { randomBytes, scrypt } from "node:crypto";
+import { test } from "node:test";
+
+async function unusedPort() {
+  const listener = createServer();
+  await new Promise((resolve, reject) => {
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = listener.address();
+  await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
+
+test("owner authentication protects admin APIs and bootstrap seeds storefront data", async () => {
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), "raja-garments-api-test-"));
+  const port = await unusedPort();
+  const password = "test owner password 42";
+  const salt = randomBytes(16);
+  const passwordHash = await promisify(scrypt)(password, salt, 64, {
+    N: 32768,
+    r: 8,
+    p: 1,
+    maxmem: 64 * 1024 * 1024,
+  });
+  const server = spawn(process.execPath, ["src/server.js"], {
+    cwd: new URL("..", import.meta.url),
+    env: {
+      ...process.env,
+      NODE_ENV: "test",
+      PORT: String(port),
+      APP_ORIGIN: "http://127.0.0.1:5173",
+      ADMIN_USER_ID: "test-owner",
+      ADMIN_PASSWORD_HASH: `scrypt$${salt.toString("hex")}$${passwordHash.toString("hex")}`,
+      DATABASE_PATH: join(temporaryDirectory, "api.sqlite"),
+      UPLOADS_PATH: join(temporaryDirectory, "uploads"),
+    },
+    stdio: "ignore",
+  });
+
+  try {
+    const baseUrl = `http://127.0.0.1:${port}`;
+    let ready = false;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (server.exitCode !== null) throw new Error(`Backend exited during startup with code ${server.exitCode}.`);
+      try {
+        const response = await fetch(`${baseUrl}/api/health`);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch (error) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    assert.equal(ready, true, "backend server should become ready");
+
+    const csrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
+    const anonymousCookie = csrfResponse.headers.get("set-cookie").split(";")[0];
+    const { csrfToken } = await csrfResponse.json();
+    const unauthenticated = await fetch(`${baseUrl}/api/admin/summary`);
+    assert.equal(unauthenticated.status, 401);
+
+    const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: anonymousCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({ userId: "test-owner", password }),
+    });
+    assert.equal(loginResponse.status, 200);
+    const ownerCookie = loginResponse.headers.get("set-cookie").split(";")[0];
+    const login = await loginResponse.json();
+
+    const bootstrapResponse = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({
+        categories: ["Men"],
+        products: [{ id: 1, name: "Test shirt", category: "Men", price: 1000, mrp: 1200 }],
+        carousel: [{ id: "test-banner", image: "/assets/test.jpg", alt: "Test banner" }],
+      }),
+    });
+    assert.equal(bootstrapResponse.status, 200);
+    const bootstrap = await bootstrapResponse.json();
+    assert.equal(bootstrap.products.length, 1);
+    assert.equal(bootstrap.carousel.length, 1);
+
+    const carouselForm = new FormData();
+    carouselForm.append("slides", JSON.stringify([{
+      id: "uploaded-banner",
+      alt: "Uploaded test banner",
+      sourceType: "upload",
+      uploadIndex: 0,
+    }]));
+    carouselForm.append("images", new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }), "banner.jpg");
+    const carouselResponse = await fetch(`${baseUrl}/api/admin/carousel`, {
+      method: "PUT",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: carouselForm,
+    });
+    assert.equal(carouselResponse.status, 200);
+    const uploadedSlides = await carouselResponse.json();
+    assert.equal(uploadedSlides[0].sourceType, "upload");
+    const uploadedImage = await fetch(`${baseUrl}${uploadedSlides[0].image}`);
+    assert.equal(uploadedImage.status, 200);
+
+    const publicCatalog = await fetch(`${baseUrl}/api/storefront/catalog`);
+    assert.equal((await publicCatalog.json()).products[0].name, "Test shirt");
+
+    const invalidOrigin = await fetch(`${baseUrl}/api/admin/products`, {
+      method: "PUT",
+      headers: {
+        Origin: "https://attacker.example",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({ products: [] }),
+    });
+    assert.equal(invalidOrigin.status, 403);
+  } finally {
+    server.kill("SIGTERM");
+    await new Promise((resolve) => {
+      if (server.exitCode !== null) return resolve();
+      server.once("exit", resolve);
+    });
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+});
