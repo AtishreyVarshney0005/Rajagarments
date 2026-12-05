@@ -1,4 +1,5 @@
 import { db, withTransaction } from "./db.js";
+import { addCustomerNotification } from "./customer-data.js";
 
 const PAYMENT_STATUSES = new Set(["Pending", "Paid", "Failed", "Refunded"]);
 const ORDER_STATUSES = new Set(["New", "Processing", "Shipped", "Delivered", "Cancelled"]);
@@ -23,9 +24,10 @@ function validateOrder(order) {
   if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
     throw new Error("Enter a valid customer email address.");
   }
-  const productId = Number(order.productId);
-  const quantity = Number(order.quantity);
-  if (!Number.isSafeInteger(productId) || productId < 1 ||
+  const suppliedItems = Array.isArray(order.items) && order.items.length ? order.items : null;
+  const productId = order.productId === null && suppliedItems ? null : Number(order.productId);
+  const quantity = Number(order.quantity ?? suppliedItems?.[0]?.quantity);
+  if ((!suppliedItems && (!Number.isSafeInteger(productId) || productId < 1)) ||
       !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999) {
     throw new Error("Order product and quantity are invalid.");
   }
@@ -33,10 +35,55 @@ function validateOrder(order) {
   const orderStatus = order.orderStatus || "New";
   if (!PAYMENT_STATUSES.has(paymentStatus)) throw new Error("Invalid payment status.");
   if (!ORDER_STATUSES.has(orderStatus)) throw new Error("Invalid order status.");
-  const product = db.prepare("SELECT id, name, price FROM products WHERE id = ?").get(productId);
-  if (!product) throw new Error("The selected product no longer exists.");
-  const total = Number(order.total ?? product.price * quantity);
+  const product = productId === null
+    ? null
+    : db.prepare("SELECT id, name, price FROM products WHERE id = ?").get(productId);
+  if (!product && !suppliedItems) throw new Error("The selected product no longer exists.");
+  const total = Number(order.total ?? (product ? product.price * quantity : NaN));
   if (!Number.isSafeInteger(total) || total < 0) throw new Error("Order total must be a whole number greater than or equal to zero.");
+  const firstItem = suppliedItems?.[0];
+  const itemChanged = firstItem && (
+    (firstItem.productId === null ? null : Number(firstItem.productId)) !== productId ||
+    Number(firstItem.quantity) !== quantity
+  );
+  let items;
+  if (suppliedItems?.length && !itemChanged) {
+    items = suppliedItems.map((item) => {
+      const itemProductId = item.productId === null ? null : Number(item.productId);
+      const itemQuantity = Number(item.quantity);
+      const itemUnitPrice = Number(item.unitPrice);
+      const itemProduct = itemProductId === null
+        ? null
+        : db.prepare("SELECT id FROM products WHERE id = ?").get(itemProductId);
+      if ((itemProductId !== null && (!Number.isSafeInteger(itemProductId) || itemProductId < 1 || !itemProduct)) ||
+          !Number.isSafeInteger(itemQuantity) || itemQuantity < 1 || itemQuantity > 999 ||
+          !Number.isSafeInteger(itemUnitPrice) || itemUnitPrice < 0) {
+        throw new Error("Order items are invalid.");
+      }
+      return {
+        productId: itemProductId,
+        productName: normalizeText(item.productName, "Product name", 200, true),
+        quantity: itemQuantity,
+        unitPrice: itemUnitPrice,
+        size: normalizeText(item.size, "Size", 20),
+        color: normalizeText(item.color, "Color", 60),
+      };
+    });
+  } else {
+    if (!product) throw new Error("The selected product no longer exists.");
+    items = [{
+      productId,
+      productName: product.name,
+      quantity,
+      unitPrice: product.price,
+      size: "",
+      color: "",
+    }];
+  }
+  const discount = Number(order.discount || 0);
+  if (!Number.isSafeInteger(discount) || discount < 0 || discount > total) {
+    throw new Error("Order discount is invalid.");
+  }
 
   return {
     id: Number.isSafeInteger(Number(order.id)) && Number(order.id) > 0 ? Number(order.id) : null,
@@ -50,10 +97,20 @@ function validateOrder(order) {
     paymentStatus,
     orderStatus,
     productId,
-    productName: product.name,
-    quantity,
-    unitPrice: product.price,
+    productName: items[0].productName,
+    quantity: items[0].quantity,
+    unitPrice: items[0].unitPrice,
+    items,
     total,
+    discount,
+    couponCode: normalizeText(order.couponCode, "Coupon code", 32),
+    customerId: Number.isSafeInteger(Number(order.customerId)) && Number(order.customerId) > 0
+      ? Number(order.customerId)
+      : null,
+    gatewayOrderId: normalizeText(order.gatewayOrderId, "Gateway order ID", 100),
+    gatewayPaymentId: normalizeText(order.gatewayPaymentId, "Gateway payment ID", 100),
+    shippingAddress: order.shippingAddress && typeof order.shippingAddress === "object" &&
+      !Array.isArray(order.shippingAddress) ? order.shippingAddress : null,
     createdAt: typeof order.createdAt === "string" && !Number.isNaN(Date.parse(order.createdAt))
       ? new Date(order.createdAt).toISOString()
       : new Date().toISOString(),
@@ -61,27 +118,61 @@ function validateOrder(order) {
 }
 
 export function getOrders() {
-  return db.prepare(`
+  const rows = db.prepare(`
     SELECT orders.*, order_items.product_id, order_items.product_name,
-      order_items.quantity, order_items.unit_price
+      order_items.quantity, order_items.unit_price, order_items.size, order_items.color
     FROM orders
     LEFT JOIN order_items ON order_items.order_id = orders.id
     ORDER BY orders.created_at DESC, orders.id DESC
-  `).all().map((order) => ({
-    id: order.id,
-    orderNumber: order.order_number,
-    customerName: order.customer_name,
-    customerEmail: order.customer_email,
-    customerPhone: order.customer_phone,
-    paymentMethod: order.payment_method,
-    paymentStatus: order.payment_status,
-    orderStatus: order.order_status,
-    total: order.total,
-    productId: order.product_id,
-    productName: order.product_name,
-    quantity: order.quantity,
-    unitPrice: order.unit_price,
-    createdAt: new Date(`${order.created_at.replace(" ", "T")}Z`).toISOString(),
+  `).all();
+  const grouped = new Map();
+  for (const row of rows) {
+    let order = grouped.get(row.id);
+    if (!order) {
+      let shippingAddress = {};
+      try {
+        shippingAddress = JSON.parse(row.shipping_address_json || "{}");
+      } catch (error) {
+        shippingAddress = {};
+      }
+      order = {
+        id: row.id,
+        orderNumber: row.order_number,
+        customerName: row.customer_name,
+        customerEmail: row.customer_email,
+        customerPhone: row.customer_phone,
+        customerId: row.customer_id,
+        paymentMethod: row.payment_method,
+        paymentStatus: row.payment_status,
+        orderStatus: row.order_status,
+        total: row.total,
+        discount: row.discount || 0,
+        couponCode: row.coupon_code || "",
+        gatewayOrderId: row.gateway_order_id || "",
+        gatewayPaymentId: row.gateway_payment_id || "",
+        shippingAddress,
+        createdAt: new Date(`${row.created_at.replace(" ", "T")}Z`).toISOString(),
+        items: [],
+      };
+      grouped.set(row.id, order);
+    }
+    if (row.product_id !== null) {
+      order.items.push({
+        productId: row.product_id,
+        productName: row.product_name,
+        quantity: row.quantity,
+        unitPrice: row.unit_price,
+        size: row.size || "",
+        color: row.color || "",
+      });
+    }
+  }
+  return [...grouped.values()].map((order) => ({
+    ...order,
+    productId: order.items[0]?.productId ?? null,
+    productName: order.items[0]?.productName ?? "",
+    quantity: order.items[0]?.quantity ?? 1,
+    unitPrice: order.items[0]?.unitPrice ?? 0,
   }));
 }
 
@@ -97,40 +188,83 @@ export function replaceOrders(orders) {
   const orderIds = normalized.map((order) => order.id).filter((id) => id !== null);
   if (new Set(orderIds).size !== orderIds.length) throw new Error("Order IDs must be unique.");
 
+  const existingOrders = new Map(db.prepare("SELECT * FROM orders").all()
+    .map((order) => [order.order_number, order]));
   withTransaction(() => {
-    db.prepare("DELETE FROM orders").run();
-    const insertOrder = db.prepare(`
+    if (normalized.length) {
+      const orderNumbers = normalized.map(() => "?").join(",");
+      db.prepare(`DELETE FROM orders WHERE order_number NOT IN (${orderNumbers})`)
+        .run(...normalized.map((order) => order.orderNumber));
+    } else {
+      db.prepare("DELETE FROM orders").run();
+    }
+    const upsertOrder = db.prepare(`
       INSERT INTO orders(
-        id, order_number, customer_name, customer_email, customer_phone,
-        payment_method, payment_status, order_status, total, created_at, updated_at
+        id, order_number, customer_name, customer_email, customer_phone, customer_id,
+        payment_method, payment_status, order_status, total, discount, coupon_code,
+        shipping_address_json, gateway_order_id, gateway_payment_id, created_at, updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(order_number) DO UPDATE SET
+        customer_name = excluded.customer_name,
+        customer_email = excluded.customer_email,
+        customer_phone = excluded.customer_phone,
+        customer_id = excluded.customer_id,
+        payment_method = excluded.payment_method,
+        payment_status = excluded.payment_status,
+        order_status = excluded.order_status,
+        total = excluded.total,
+        discount = excluded.discount,
+        coupon_code = excluded.coupon_code,
+        shipping_address_json = excluded.shipping_address_json,
+        gateway_order_id = excluded.gateway_order_id,
+        gateway_payment_id = excluded.gateway_payment_id,
+        created_at = excluded.created_at,
+        updated_at = datetime('now')
     `);
+    const deleteItems = db.prepare("DELETE FROM order_items WHERE order_id = ?");
     const insertItem = db.prepare(`
-      INSERT INTO order_items(order_id, product_id, product_name, quantity, unit_price)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO order_items(order_id, product_id, product_name, quantity, unit_price, size, color)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-
     normalized.forEach((order) => {
-      const result = insertOrder.run(
-        order.id,
+      const previous = existingOrders.get(order.orderNumber);
+      const matchedAccount = order.customerEmail
+        ? db.prepare("SELECT id FROM customer_accounts WHERE email = ?").get(order.customerEmail)
+        : null;
+      const linkedCustomerId = matchedAccount?.id || previous?.customer_id || order.customerId || null;
+      const orderId = previous?.id || order.id;
+      upsertOrder.run(
+        orderId,
         order.orderNumber,
         order.customerName,
         order.customerEmail,
         order.customerPhone,
+        linkedCustomerId,
         order.paymentMethod,
         order.paymentStatus,
         order.orderStatus,
         order.total,
+        order.discount || previous?.discount || 0,
+        order.couponCode || previous?.coupon_code || null,
+        JSON.stringify(order.shippingAddress || JSON.parse(previous?.shipping_address_json || "{}")),
+        order.gatewayOrderId || previous?.gateway_order_id || null,
+        order.gatewayPaymentId || previous?.gateway_payment_id || null,
         order.createdAt.replace("T", " ").replace("Z", ""),
       );
-      insertItem.run(
-        Number(result.lastInsertRowid),
-        order.productId,
-        order.productName,
-        order.quantity,
-        order.unitPrice,
-      );
+      const saved = db.prepare("SELECT id FROM orders WHERE order_number = ?").get(order.orderNumber);
+      deleteItems.run(saved.id);
+      order.items.forEach((item) => insertItem.run(saved.id, item.productId, item.productName,
+        item.quantity, item.unitPrice, item.size, item.color));
+      const prior = previous;
+      if (linkedCustomerId && (!prior ||
+          prior.order_status !== order.orderStatus || prior.payment_status !== order.paymentStatus)) {
+        addCustomerNotification(linkedCustomerId, prior ? "order" : "order",
+          prior ? "Order status updated" : "Order placed",
+          prior
+            ? `Order ${order.orderNumber} is now ${order.orderStatus}; payment status is ${order.paymentStatus}.`
+            : `Order ${order.orderNumber} has been added to your order history.`);
+      }
     });
   });
   return getOrders();
@@ -138,7 +272,7 @@ export function replaceOrders(orders) {
 
 export function getCustomers() {
   const registeredAccounts = db.prepare(`
-    SELECT id, name, email, created_at, last_login_at
+    SELECT id, name, email, phone, date_of_birth, created_at, last_login_at
     FROM customer_accounts
     ORDER BY created_at DESC, id DESC
   `).all();
@@ -169,7 +303,8 @@ export function getCustomers() {
     return {
       name: account.name,
       email: account.email,
-      phone: orders?.phone || "",
+      phone: account.phone || orders?.phone || "",
+      dateOfBirth: account.date_of_birth || "",
       orderCount: orders?.order_count || 0,
       spend: orders?.paid_total || 0,
       lastOrder: orders?.last_order

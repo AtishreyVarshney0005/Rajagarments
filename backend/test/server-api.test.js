@@ -65,6 +65,11 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     const csrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
     const anonymousCookie = csrfResponse.headers.get("set-cookie").split(";")[0];
     const { csrfToken } = await csrfResponse.json();
+    const existingSessionCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`, {
+      headers: { Cookie: anonymousCookie },
+    });
+    assert.equal(existingSessionCsrfResponse.status, 200);
+    assert.equal((await existingSessionCsrfResponse.json()).csrfToken, csrfToken);
     const unauthenticated = await fetch(`${baseUrl}/api/admin/summary`);
     assert.equal(unauthenticated.status, 401);
 

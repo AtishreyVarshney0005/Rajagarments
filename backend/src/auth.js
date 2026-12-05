@@ -112,11 +112,13 @@ export function attachSession(request, response, next) {
 export function issueCsrfToken(request, response, secure, next) {
   try {
     const session = request.session || createSession();
+    const csrfToken = session.csrf_token || session.csrfToken;
+    if (!csrfToken) throw new Error("Could not issue a CSRF token for the current session.");
     response.setHeader("Set-Cookie", sessionCookie(
       request.session ? readCookie(request, COOKIE_NAME) : session.token,
       secure,
     ));
-    response.json({ csrfToken: session.csrfToken });
+    response.json({ csrfToken });
   } catch (error) {
     next(error);
   }
