@@ -1,20 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { db, withTransaction } from "./db.js";
+import { removeCarouselImage, saveCarouselImage } from "./storage.js";
 
 const MAX_SLIDES = 8;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set([".jpg", ".png", ".webp", ".gif", ".avif"]);
-const backendDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function uploadsDirectory() {
-  return resolve(backendDirectory, process.env.UPLOADS_PATH || "./uploads");
 }
 
 function extensionForImage(buffer) {
@@ -24,6 +16,16 @@ function extensionForImage(buffer) {
   if (buffer.length >= 6 && ["GIF87a", "GIF89a"].includes(buffer.toString("ascii", 0, 6))) return ".gif";
   if (buffer.length >= 12 && buffer.toString("ascii", 4, 12).includes("ftypavif")) return ".avif";
   return "";
+}
+
+function contentTypeForExtension(extension) {
+  return {
+    ".avif": "image/avif",
+    ".gif": "image/gif",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+  }[extension];
 }
 
 function normalizeSlide(slide, index, uploadedImages) {
@@ -58,9 +60,9 @@ function normalizeSlide(slide, index, uploadedImages) {
   };
 }
 
-export function getCarouselSlides() {
-  return db.prepare("SELECT id, position, image, alt, metadata_json FROM carousel_slides ORDER BY position")
-    .all().map((row) => {
+export async function getCarouselSlides() {
+  return (await (db.prepare("SELECT id, position, image, alt, metadata_json FROM carousel_slides ORDER BY position")
+    .all())).map((row) => {
       let metadata = {};
       try {
         metadata = JSON.parse(row.metadata_json);
@@ -86,9 +88,7 @@ export async function replaceCarouselSlides(slides, files) {
   }
 
   const uploadedImages = new Map();
-  const storedPaths = [];
-  const imageDirectory = join(uploadsDirectory(), "carousel");
-  await mkdir(imageDirectory, { recursive: true });
+  const storedFileNames = [];
   let committed = false;
 
   try {
@@ -101,10 +101,9 @@ export async function replaceCarouselSlides(slides, files) {
         throw new Error("Upload a valid JPEG, PNG, WebP, GIF, or AVIF image.");
       }
       const fileName = `${randomUUID()}${extension}`;
-      const destination = join(imageDirectory, fileName);
       const imagePath = `/uploads/carousel/${fileName}`;
-      await writeFile(destination, file.buffer, { flag: "wx" });
-      storedPaths.push(destination);
+      await saveCarouselImage(fileName, file.buffer, contentTypeForExtension(extension));
+      storedFileNames.push(fileName);
       uploadedImages.set(uploadIndex, imagePath);
     }
 
@@ -113,17 +112,17 @@ export async function replaceCarouselSlides(slides, files) {
       throw new Error("Carousel slide IDs must be unique.");
     }
 
-    const priorPaths = db.prepare("SELECT image FROM carousel_slides").all().map((row) => row.image);
-    withTransaction(() => {
-      db.prepare("DELETE FROM carousel_slides").run();
+    const priorPaths = (await (db.prepare("SELECT image FROM carousel_slides").all())).map((row) => row.image);
+    (await (withTransaction(async () => {
+      (await (db.prepare("DELETE FROM carousel_slides").run()));
       const insert = db.prepare(`
         INSERT INTO carousel_slides(id, position, image, alt, metadata_json)
         VALUES (?, ?, ?, ?, ?)
       `);
-      normalized.forEach((slide, position) => {
-        insert.run(slide.id, position, slide.image, slide.alt, slide.metadataJson);
-      });
-    });
+      for (const [position, slide] of normalized.entries()) {
+        await insert.run(slide.id, position, slide.image, slide.alt, slide.metadataJson);
+      }
+    })));
     committed = true;
 
     const retained = new Set(normalized.map((slide) => slide.image));
@@ -131,10 +130,10 @@ export async function replaceCarouselSlides(slides, files) {
       .map((path) => safeDeleteManagedImage(path).catch((error) => {
         console.error("Could not remove a retired carousel image.", error);
       })));
-    return getCarouselSlides();
+    return (await (getCarouselSlides()));
   } catch (error) {
     if (!committed) {
-      await Promise.all(storedPaths.map((path) => unlink(path).catch((cleanupError) => {
+      await Promise.all(storedFileNames.map((fileName) => removeCarouselImage(fileName).catch((cleanupError) => {
         console.error("Could not clean up an unused carousel upload.", cleanupError);
       })));
     }
@@ -143,32 +142,31 @@ export async function replaceCarouselSlides(slides, files) {
 }
 
 function safeDeleteManagedImage(imagePath) {
-  const fileName = basename(imagePath);
-  if (fileName !== imagePath.slice("/uploads/carousel/".length) ||
-      extname(fileName).length === 0 || !ALLOWED_EXTENSIONS.has(extname(fileName).toLowerCase())) {
+  const fileName = imagePath.slice("/uploads/carousel/".length);
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+  if (!/^[a-f0-9-]{36}\.(jpg|png|webp|gif|avif)$/i.test(fileName) ||
+      !ALLOWED_EXTENSIONS.has(extension)) {
     return Promise.resolve();
   }
-  return unlink(join(uploadsDirectory(), "carousel", fileName)).catch((error) => {
-    if (error.code !== "ENOENT") throw error;
-  });
+  return removeCarouselImage(fileName);
 }
 
 export async function seedCarouselSlides(slides) {
-  const count = db.prepare("SELECT COUNT(*) AS count FROM carousel_slides").get().count;
+  const count = (await (db.prepare("SELECT COUNT(*) AS count FROM carousel_slides").get())).count;
   if (count > 0 || !Array.isArray(slides) || slides.length < 1 || slides.length > MAX_SLIDES) {
-    return getCarouselSlides();
+    return (await (getCarouselSlides()));
   }
   const normalized = slides.map((slide, index) => normalizeSlide(slide, index, new Map()));
-  withTransaction(() => {
+  (await (withTransaction(async () => {
     const insert = db.prepare(`
       INSERT INTO carousel_slides(id, position, image, alt, metadata_json)
       VALUES (?, ?, ?, ?, ?)
     `);
-    normalized.forEach((slide, position) => {
-      insert.run(slide.id, position, slide.image, slide.alt, slide.metadataJson);
-    });
-  });
-  return getCarouselSlides();
+    for (const [position, slide] of normalized.entries()) {
+      await insert.run(slide.id, position, slide.image, slide.alt, slide.metadataJson);
+    }
+  })));
+  return (await (getCarouselSlides()));
 }
 
 export { MAX_IMAGE_BYTES };

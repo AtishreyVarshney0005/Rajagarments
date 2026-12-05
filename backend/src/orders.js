@@ -11,7 +11,7 @@ function normalizeText(value, label, maxLength, required = false) {
   return text;
 }
 
-function validateOrder(order) {
+async function validateOrder(order) {
   if (!order || typeof order !== "object" || Array.isArray(order)) {
     throw new Error("Each order must be an object.");
   }
@@ -37,7 +37,7 @@ function validateOrder(order) {
   if (!ORDER_STATUSES.has(orderStatus)) throw new Error("Invalid order status.");
   const product = productId === null
     ? null
-    : db.prepare("SELECT id, name, price FROM products WHERE id = ?").get(productId);
+    : (await (db.prepare("SELECT id, name, price FROM products WHERE id = ?").get(productId)));
   if (!product && !suppliedItems) throw new Error("The selected product no longer exists.");
   const total = Number(order.total ?? (product ? product.price * quantity : NaN));
   if (!Number.isSafeInteger(total) || total < 0) throw new Error("Order total must be a whole number greater than or equal to zero.");
@@ -48,13 +48,13 @@ function validateOrder(order) {
   );
   let items;
   if (suppliedItems?.length && !itemChanged) {
-    items = suppliedItems.map((item) => {
+    items = await Promise.all(suppliedItems.map(async (item) => {
       const itemProductId = item.productId === null ? null : Number(item.productId);
       const itemQuantity = Number(item.quantity);
       const itemUnitPrice = Number(item.unitPrice);
       const itemProduct = itemProductId === null
         ? null
-        : db.prepare("SELECT id FROM products WHERE id = ?").get(itemProductId);
+        : (await (db.prepare("SELECT id FROM products WHERE id = ?").get(itemProductId)));
       if ((itemProductId !== null && (!Number.isSafeInteger(itemProductId) || itemProductId < 1 || !itemProduct)) ||
           !Number.isSafeInteger(itemQuantity) || itemQuantity < 1 || itemQuantity > 999 ||
           !Number.isSafeInteger(itemUnitPrice) || itemUnitPrice < 0) {
@@ -68,7 +68,7 @@ function validateOrder(order) {
         size: normalizeText(item.size, "Size", 20),
         color: normalizeText(item.color, "Color", 60),
       };
-    });
+    }));
   } else {
     if (!product) throw new Error("The selected product no longer exists.");
     items = [{
@@ -117,14 +117,14 @@ function validateOrder(order) {
   };
 }
 
-export function getOrders() {
-  const rows = db.prepare(`
+export async function getOrders() {
+  const rows = (await (db.prepare(`
     SELECT orders.*, order_items.product_id, order_items.product_name,
       order_items.quantity, order_items.unit_price, order_items.size, order_items.color
     FROM orders
     LEFT JOIN order_items ON order_items.order_id = orders.id
     ORDER BY orders.created_at DESC, orders.id DESC
-  `).all();
+  `).all()));
   const grouped = new Map();
   for (const row of rows) {
     let order = grouped.get(row.id);
@@ -176,11 +176,11 @@ export function getOrders() {
   }));
 }
 
-export function replaceOrders(orders) {
+export async function replaceOrders(orders) {
   if (!Array.isArray(orders) || orders.length > 10000) {
     throw new Error("Orders must be a list with no more than 10,000 entries.");
   }
-  const normalized = orders.map(validateOrder);
+  const normalized = await Promise.all(orders.map(validateOrder));
   const orderNumbers = normalized.map((order) => order.orderNumber);
   if (new Set(orderNumbers).size !== orderNumbers.length) {
     throw new Error("Order numbers must be unique.");
@@ -188,23 +188,24 @@ export function replaceOrders(orders) {
   const orderIds = normalized.map((order) => order.id).filter((id) => id !== null);
   if (new Set(orderIds).size !== orderIds.length) throw new Error("Order IDs must be unique.");
 
-  const existingOrders = new Map(db.prepare("SELECT * FROM orders").all()
+  const existingOrders = new Map((await (db.prepare("SELECT * FROM orders").all()))
     .map((order) => [order.order_number, order]));
-  withTransaction(() => {
+  (await (withTransaction(async () => {
     if (normalized.length) {
       const orderNumbers = normalized.map(() => "?").join(",");
-      db.prepare(`DELETE FROM orders WHERE order_number NOT IN (${orderNumbers})`)
-        .run(...normalized.map((order) => order.orderNumber));
+      (await (db.prepare(`DELETE FROM orders WHERE order_number NOT IN (${orderNumbers})`)
+        .run(...normalized.map((order) => order.orderNumber))));
     } else {
-      db.prepare("DELETE FROM orders").run();
+      (await (db.prepare("DELETE FROM orders").run()));
     }
+    const orderIdValue = db.isPostgres ? "COALESCE(?, nextval(pg_get_serial_sequence('orders', 'id')))" : "?";
     const upsertOrder = db.prepare(`
       INSERT INTO orders(
         id, order_number, customer_name, customer_email, customer_phone, customer_id,
         payment_method, payment_status, order_status, total, discount, coupon_code,
         shipping_address_json, gateway_order_id, gateway_payment_id, created_at, updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      VALUES (${orderIdValue}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(order_number) DO UPDATE SET
         customer_name = excluded.customer_name,
         customer_email = excluded.customer_email,
@@ -227,14 +228,14 @@ export function replaceOrders(orders) {
       INSERT INTO order_items(order_id, product_id, product_name, quantity, unit_price, size, color)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    normalized.forEach((order) => {
+    for (const order of normalized) {
       const previous = existingOrders.get(order.orderNumber);
       const matchedAccount = order.customerEmail
-        ? db.prepare("SELECT id FROM customer_accounts WHERE email = ?").get(order.customerEmail)
+        ? (await (db.prepare("SELECT id FROM customer_accounts WHERE lower(email) = lower(?)").get(order.customerEmail)))
         : null;
       const linkedCustomerId = matchedAccount?.id || previous?.customer_id || order.customerId || null;
       const orderId = previous?.id || order.id;
-      upsertOrder.run(
+      await upsertOrder.run(
         orderId,
         order.orderNumber,
         order.customerName,
@@ -252,31 +253,34 @@ export function replaceOrders(orders) {
         order.gatewayPaymentId || previous?.gateway_payment_id || null,
         order.createdAt.replace("T", " ").replace("Z", ""),
       );
-      const saved = db.prepare("SELECT id FROM orders WHERE order_number = ?").get(order.orderNumber);
-      deleteItems.run(saved.id);
-      order.items.forEach((item) => insertItem.run(saved.id, item.productId, item.productName,
-        item.quantity, item.unitPrice, item.size, item.color));
+      const saved = (await (db.prepare("SELECT id FROM orders WHERE order_number = ?").get(order.orderNumber)));
+      await deleteItems.run(saved.id);
+      for (const item of order.items) {
+        await insertItem.run(saved.id, item.productId, item.productName,
+          item.quantity, item.unitPrice, item.size, item.color);
+      }
       const prior = previous;
       if (linkedCustomerId && (!prior ||
           prior.order_status !== order.orderStatus || prior.payment_status !== order.paymentStatus)) {
-        addCustomerNotification(linkedCustomerId, prior ? "order" : "order",
+        (await (addCustomerNotification(linkedCustomerId, prior ? "order" : "order",
           prior ? "Order status updated" : "Order placed",
           prior
             ? `Order ${order.orderNumber} is now ${order.orderStatus}; payment status is ${order.paymentStatus}.`
-            : `Order ${order.orderNumber} has been added to your order history.`);
+            : `Order ${order.orderNumber} has been added to your order history.`)));
       }
-    });
-  });
-  return getOrders();
+    }
+  })));
+  await db.syncIdentity("orders");
+  return (await (getOrders()));
 }
 
-export function getCustomers() {
-  const registeredAccounts = db.prepare(`
+export async function getCustomers() {
+  const registeredAccounts = (await (db.prepare(`
     SELECT id, name, email, phone, date_of_birth, created_at, last_login_at
     FROM customer_accounts
     ORDER BY created_at DESC, id DESC
-  `).all();
-  const orderCustomers = db.prepare(`
+  `).all()));
+  const orderCustomers = (await (db.prepare(`
     SELECT
       customer_name AS name,
       customer_email AS email,
@@ -291,7 +295,7 @@ export function getCustomers() {
       ELSE customer_name
     END)
     ORDER BY last_order DESC
-  `).all();
+  `).all()));
   const ordersByEmail = new Map(
     orderCustomers
       .filter((customer) => customer.email)
@@ -333,17 +337,17 @@ export function getCustomers() {
   return customers;
 }
 
-export function getDashboardSummary() {
-  const products = db.prepare(`
+export async function getDashboardSummary() {
+  const products = (await (db.prepare(`
     SELECT COUNT(*) AS count,
       COALESCE(SUM(stock), 0) AS stock_units,
       SUM(CASE WHEN stock IS NOT NULL AND stock <= 5 THEN 1 ELSE 0 END) AS low_stock
     FROM products
-  `).get();
-  const categories = db.prepare("SELECT COUNT(*) AS count FROM categories").get().count;
-  const orders = db.prepare("SELECT COUNT(*) AS count FROM orders").get().count;
-  const sales = db.prepare("SELECT COALESCE(SUM(total), 0) AS total FROM orders WHERE payment_status = 'Paid'").get().total;
-  const customers = getCustomers().length;
+  `).get()));
+  const categories = (await (db.prepare("SELECT COUNT(*) AS count FROM categories").get())).count;
+  const orders = (await (db.prepare("SELECT COUNT(*) AS count FROM orders").get())).count;
+  const sales = (await (db.prepare("SELECT COALESCE(SUM(total), 0) AS total FROM orders WHERE payment_status = 'Paid'").get())).total;
+  const customers = (await (getCustomers())).length;
   return {
     productCount: products.count,
     categoryCount: categories,

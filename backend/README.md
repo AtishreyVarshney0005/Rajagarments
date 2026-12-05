@@ -1,7 +1,7 @@
 # Raja Garments backend
 
-The backend uses Express and Node's built-in SQLite support. It stores the catalogue, owner-entered and customer checkout orders, customer account data, support workflows, sessions, and carousel images in this folder.
-The database schema is defined in [database/schema.sql](../database/schema.sql) and applied automatically when the backend starts.
+The backend uses Express, SQLite for local development, and PostgreSQL plus Supabase Storage in production. It stores the catalogue, owner-entered and customer checkout orders, customer account data, support workflows, sessions, and carousel images.
+The SQLite schema is defined in [database/schema.sql](../database/schema.sql); the PostgreSQL schema is in [src/schema.postgres.sql](src/schema.postgres.sql). Both are applied automatically when the backend starts.
 
 ## Requirements
 
@@ -64,3 +64,15 @@ Customers must sign in and save a delivery address before checkout. Coupon codes
 - Private customer profile photos: `backend/private/customer-avatars/` (served only to the signed-in owner)
 
 Back up these locations together. Set `DATABASE_PATH` and `UPLOADS_PATH` in `.env` to override them.
+
+## Free full-stack deployment
+
+The production setup uses a Vercel-hosted frontend, a Render free web service for this API, and a Supabase free project for PostgreSQL and image storage. Free-tier availability, quotas, and sleep behavior are controlled by those providers; Render's local filesystem is ephemeral and must not be used for production data.
+
+1. Create a Supabase project and copy its database connection string and project URL. Use the Supavisor **session pooler** connection string if the direct database host is not reachable from Render. Keep the service-role key private.
+2. Create a Render Blueprint from the repository root using `render.yaml`. Set the prompted secrets in Render's environment dashboard: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_USER_ID`, `ADMIN_PASSWORD_HASH`, and `APP_ORIGIN`. `APP_ORIGIN` must be the exact HTTPS origin of the Vercel storefront, without a trailing slash. The backend creates its PostgreSQL schema and the `carousel` and `customer-avatars` storage buckets at startup.
+3. Use the Render service's public HTTPS hostname in the Vercel project's same-origin rewrite for `/api/:path*` and `/uploads/:path*`, then redeploy the frontend. Requests must stay same-origin so session cookies work. Set the Vercel project to allow public access if the store should be publicly viewable.
+4. Verify `/api/health`, the product catalogue, owner sign-in, customer sign-in, and image uploads. A fresh production database starts empty; local SQLite customer/order data is not migrated.
+5. To enable checkout, add the Razorpay credentials listed above to Render's environment. Until then, checkout reports a configuration error and does not create paid orders.
+
+Do not paste provider credentials into chat or commit them to the repository. Enter them only in the provider's secret environment-variable form.

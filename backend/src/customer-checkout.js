@@ -21,15 +21,15 @@ function makeOrderNumber() {
   return `RG-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-function getCoupon(code, subtotal) {
+async function getCoupon(code, subtotal) {
   const normalized = typeof code === "string" ? code.trim().toUpperCase() : "";
   if (!normalized) return { code: "", discount: 0 };
-  const coupon = db.prepare(`
-    SELECT * FROM coupons WHERE code = ? COLLATE NOCASE AND active = 1
+  const coupon = (await (db.prepare(`
+    SELECT * FROM coupons WHERE lower(code) = lower(?) AND active = 1
       AND (starts_at IS NULL OR starts_at <= datetime('now'))
       AND (expires_at IS NULL OR expires_at >= datetime('now'))
       AND (max_uses IS NULL OR uses_count < max_uses)
-  `).get(normalized);
+  `).get(normalized)));
   if (!coupon) throw checkoutError("This coupon is invalid, expired, or no longer available.");
   if (subtotal < coupon.minimum_order) {
     throw checkoutError(`This coupon requires a minimum order of ₹${coupon.minimum_order}.`);
@@ -46,10 +46,10 @@ export async function createCustomerCheckout(customerId, input) {
   if (!Array.isArray(input?.items) || input.items.length < 1 || input.items.length > 30) {
     throw checkoutError("Your cart is empty or contains too many items.");
   }
-  const account = db.prepare("SELECT name, email, phone FROM customer_accounts WHERE id = ?").get(id);
+  const account = (await (db.prepare("SELECT name, email, phone FROM customer_accounts WHERE id = ?").get(id)));
   if (!account) throw checkoutError("Customer account not found.", "NOT_FOUND", 404);
-  const address = db.prepare("SELECT * FROM customer_addresses WHERE id = ? AND customer_id = ?")
-    .get(Number(input.addressId), id);
+  const address = (await (db.prepare("SELECT * FROM customer_addresses WHERE id = ? AND customer_id = ?")
+    .get(Number(input.addressId), id)));
   if (!address) throw checkoutError("Choose one of your saved delivery addresses.");
 
   const merged = new Map();
@@ -73,19 +73,19 @@ export async function createCustomerCheckout(customerId, input) {
     item.productId,
     (quantityByProduct.get(item.productId) || 0) + item.quantity,
   ));
-  const catalogItems = items.map((item) => {
-    const product = db.prepare("SELECT id, name, price, stock FROM products WHERE id = ?").get(item.productId);
+  const catalogItems = await Promise.all(items.map(async (item) => {
+    const product = (await (db.prepare("SELECT id, name, price, stock FROM products WHERE id = ?").get(item.productId)));
     if (!product) throw checkoutError("A cart product is no longer available.");
     if (product.stock !== null && product.stock < quantityByProduct.get(item.productId)) {
       throw checkoutError(`${product.name} does not have enough stock.`);
     }
     return { ...item, productName: product.name, unitPrice: product.price };
-  });
+  }));
   const subtotal = catalogItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   if (!Number.isSafeInteger(subtotal) || subtotal < 1 || subtotal > 10000000) {
     throw checkoutError("Order total is outside the allowed range.");
   }
-  const coupon = getCoupon(input.couponCode, subtotal);
+  const coupon = (await (getCoupon(input.couponCode, subtotal)));
   const total = subtotal - coupon.discount;
   const orderNumber = makeOrderNumber();
   const receipt = orderNumber.replace(/[^A-Z0-9]/g, "").slice(0, 40);
@@ -108,29 +108,31 @@ export async function createCustomerCheckout(customerId, input) {
     postalCode: address.postal_code,
     country: address.country,
   };
-  withTransaction(() => {
-    const result = db.prepare(`
+  (await (withTransaction(async () => {
+    const result = (await (db.prepare(`
       INSERT INTO orders(
         order_number, customer_name, customer_email, customer_phone, customer_id,
         payment_method, payment_status, order_status, total, discount, coupon_code,
         shipping_address_json, gateway_order_id
       ) VALUES (?, ?, ?, ?, ?, 'Razorpay', 'Pending', 'New', ?, ?, ?, ?, ?)
     `).run(orderNumber, address.full_name || account.name, account.email, address.phone || account.phone,
-      id, total, coupon.discount, coupon.code || null, JSON.stringify(addressSnapshot), gatewayOrder.id);
+      id, total, coupon.discount, coupon.code || null, JSON.stringify(addressSnapshot), gatewayOrder.id)));
     const orderId = Number(result.lastInsertRowid);
     const insertItem = db.prepare(`
       INSERT INTO order_items(order_id, product_id, product_name, quantity, unit_price, size, color)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    catalogItems.forEach((item) => insertItem.run(orderId, item.productId, item.productName,
-      item.quantity, item.unitPrice, item.size, item.color));
-    db.prepare(`
+    for (const item of catalogItems) {
+      await insertItem.run(orderId, item.productId, item.productName,
+        item.quantity, item.unitPrice, item.size, item.color);
+    }
+    (await (db.prepare(`
       INSERT INTO payment_transactions(order_number, provider, provider_order_id, amount, status)
       VALUES (?, 'Razorpay', ?, ?, 'created')
-    `).run(orderNumber, gatewayOrder.id, total * 100);
-    addCustomerNotification(id, "payment", "Payment started",
-      `Payment for order ${orderNumber} is waiting for confirmation.`);
-  });
+    `).run(orderNumber, gatewayOrder.id, total * 100)));
+    (await (addCustomerNotification(id, "payment", "Payment started",
+      `Payment for order ${orderNumber} is waiting for confirmation.`)));
+  })));
 
   return {
     orderNumber,
@@ -143,10 +145,10 @@ export async function createCustomerCheckout(customerId, input) {
 }
 
 async function finalizePayment(gatewayOrderId, paymentId) {
-  const order = db.prepare(`
+  const order = (await (db.prepare(`
     SELECT id, order_number, customer_id, total, payment_status, gateway_order_id
     FROM orders WHERE gateway_order_id = ?
-  `).get(gatewayOrderId);
+  `).get(gatewayOrderId)));
   if (!order) throw checkoutError("Payment order was not found.", "NOT_FOUND", 404);
   if (order.payment_status === "Paid") return order.order_number;
 
@@ -162,31 +164,31 @@ async function finalizePayment(gatewayOrderId, paymentId) {
     throw checkoutError("Payment has not been captured yet.", "PAYMENT_PENDING", 409);
   }
 
-  withTransaction(() => {
-    const current = db.prepare("SELECT payment_status FROM orders WHERE id = ?").get(order.id);
+  (await (withTransaction(async () => {
+    const current = (await (db.prepare("SELECT payment_status FROM orders WHERE id = ?").get(order.id)));
     if (current.payment_status === "Paid") return;
-    db.prepare(`
+    (await (db.prepare(`
       UPDATE orders SET payment_status = 'Paid', gateway_payment_id = ?,
         updated_at = datetime('now') WHERE id = ?
-    `).run(paymentId, order.id);
-    db.prepare(`
+    `).run(paymentId, order.id)));
+    (await (db.prepare(`
       UPDATE payment_transactions SET provider_payment_id = ?, status = 'paid',
         updated_at = datetime('now') WHERE provider_order_id = ?
-    `).run(paymentId, gatewayOrderId);
-    const couponCode = db.prepare("SELECT coupon_code FROM orders WHERE id = ?").get(order.id).coupon_code;
+    `).run(paymentId, gatewayOrderId)));
+    const couponCode = (await (db.prepare("SELECT coupon_code FROM orders WHERE id = ?").get(order.id))).coupon_code;
     if (couponCode) {
-      db.prepare("UPDATE coupons SET uses_count = uses_count + 1 WHERE code = ? COLLATE NOCASE").run(couponCode);
+      (await (db.prepare("UPDATE coupons SET uses_count = uses_count + 1 WHERE lower(code) = lower(?)").run(couponCode)));
     }
-    const lines = db.prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ? AND product_id IS NOT NULL")
-      .all(order.id);
+    const lines = (await (db.prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ? AND product_id IS NOT NULL")
+      .all(order.id)));
     const updateStock = db.prepare(`
       UPDATE products SET stock = stock - ?, updated_at = datetime('now')
       WHERE id = ? AND stock IS NOT NULL AND stock >= ?
     `);
-    for (const line of lines) updateStock.run(line.quantity, line.product_id, line.quantity);
-    addCustomerNotification(order.customer_id, "payment", "Payment received",
-      `Payment for order ${order.order_number} has been confirmed.`);
-  });
+    for (const line of lines) await updateStock.run(line.quantity, line.product_id, line.quantity);
+    (await (addCustomerNotification(order.customer_id, "payment", "Payment received",
+      `Payment for order ${order.order_number} has been confirmed.`)));
+  })));
   return order.order_number;
 }
 
@@ -195,66 +197,66 @@ export async function verifyCustomerCheckout(customerId, input) {
   const gatewayOrderId = typeof input?.razorpay_order_id === "string" ? input.razorpay_order_id : "";
   const paymentId = typeof input?.razorpay_payment_id === "string" ? input.razorpay_payment_id : "";
   const signature = input?.razorpay_signature;
-  const ownedOrder = db.prepare(`
+  const ownedOrder = (await (db.prepare(`
     SELECT gateway_order_id FROM orders WHERE gateway_order_id = ? AND customer_id = ?
-  `).get(gatewayOrderId, id);
+  `).get(gatewayOrderId, id)));
   if (!ownedOrder) throw checkoutError("Payment order not found.", "NOT_FOUND", 404);
   if (!verifyRazorpayPaymentSignature(gatewayOrderId, paymentId, signature)) {
     throw checkoutError("Razorpay payment signature is invalid.", "INVALID_PAYMENT", 400);
   }
-  return finalizePayment(gatewayOrderId, paymentId);
+  return (await (finalizePayment(gatewayOrderId, paymentId)));
 }
 
 export async function handleRazorpayWebhook(event) {
   if (event.event === "payment.captured" || event.event === "order.paid") {
     const payment = event.payload?.payment?.entity;
     if (payment?.order_id && payment?.id) {
-      await finalizePayment(payment.order_id, payment.id);
+      await (await (finalizePayment(payment.order_id, payment.id)));
     }
   } else if (event.event === "payment.failed") {
     const payment = event.payload?.payment?.entity;
     if (payment?.order_id) {
-      withTransaction(() => {
-        const order = db.prepare("SELECT order_number, customer_id, payment_status FROM orders WHERE gateway_order_id = ?")
-          .get(payment.order_id);
+      (await (withTransaction(async () => {
+        const order = (await (db.prepare("SELECT order_number, customer_id, payment_status FROM orders WHERE gateway_order_id = ?")
+          .get(payment.order_id)));
         if (!order || order.payment_status === "Paid") return;
-        db.prepare("UPDATE orders SET payment_status = 'Failed', updated_at = datetime('now') WHERE gateway_order_id = ?")
-          .run(payment.order_id);
-        db.prepare("UPDATE payment_transactions SET status = 'failed', updated_at = datetime('now') WHERE provider_order_id = ?")
-          .run(payment.order_id);
-        addCustomerNotification(order.customer_id, "payment", "Payment failed",
-          `Payment for order ${order.order_number} was not successful.`);
-      });
+        (await (db.prepare("UPDATE orders SET payment_status = 'Failed', updated_at = datetime('now') WHERE gateway_order_id = ?")
+          .run(payment.order_id)));
+        (await (db.prepare("UPDATE payment_transactions SET status = 'failed', updated_at = datetime('now') WHERE provider_order_id = ?")
+          .run(payment.order_id)));
+        (await (addCustomerNotification(order.customer_id, "payment", "Payment failed",
+          `Payment for order ${order.order_number} was not successful.`)));
+      })));
     }
   } else if (event.event === "refund.processed" || event.event === "refund.failed") {
     const refund = event.payload?.refund?.entity;
     if (refund?.id) {
-      const transaction = db.prepare("SELECT order_number FROM payment_transactions WHERE refund_id = ?")
-        .get(refund.id);
+      const transaction = (await (db.prepare("SELECT order_number FROM payment_transactions WHERE refund_id = ?")
+        .get(refund.id)));
       if (transaction) {
         const paid = event.event === "refund.processed";
-        const order = db.prepare(`
+        const order = (await (db.prepare(`
           SELECT customer_id, order_number FROM orders WHERE order_number = ?
-        `).get(transaction.order_number);
-        withTransaction(() => {
-          db.prepare(`
+        `).get(transaction.order_number)));
+        (await (withTransaction(async () => {
+          (await (db.prepare(`
             UPDATE payment_transactions SET status = ?, updated_at = datetime('now')
             WHERE refund_id = ?
-          `).run(paid ? "refunded" : "paid", refund.id);
+          `).run(paid ? "refunded" : "paid", refund.id)));
           if (paid) {
-            db.prepare(`
+            (await (db.prepare(`
               UPDATE orders SET payment_status = 'Refunded', updated_at = datetime('now')
               WHERE order_number = ?
-            `).run(transaction.order_number);
+            `).run(transaction.order_number)));
           }
           if (order) {
-            addCustomerNotification(order.customer_id, "refund",
+            (await (addCustomerNotification(order.customer_id, "refund",
               paid ? "Refund processed" : "Refund could not be processed",
               paid
                 ? `The refund for order ${order.order_number} was processed by Razorpay.`
-                : `The refund for order ${order.order_number} failed. Please contact support.`);
+                : `The refund for order ${order.order_number} failed. Please contact support.`)));
           }
-        });
+        })));
       }
     }
   }
@@ -262,10 +264,10 @@ export async function handleRazorpayWebhook(event) {
 
 export async function cancelAndRefundCustomerOrder(customerId, orderNumber) {
   const id = Number(customerId);
-  const order = db.prepare(`
+  const order = (await (db.prepare(`
     SELECT id, order_number, order_status, payment_status, gateway_payment_id, total
     FROM orders WHERE order_number = ? AND customer_id = ?
-  `).get(orderNumber, id);
+  `).get(orderNumber, id)));
   if (!order) throw checkoutError("Order not found.", "NOT_FOUND", 404);
   if (!["New", "Processing"].includes(order.order_status)) {
     throw checkoutError("Only new or processing orders can be cancelled.", "ORDER_NOT_CANCELLABLE", 409);
@@ -279,27 +281,27 @@ export async function cancelAndRefundCustomerOrder(customerId, orderNumber) {
       `cancel-${order.order_number}`.slice(0, 40),
       order.total * 100,
     );
-    withTransaction(() => {
-      db.prepare(`
+    (await (withTransaction(async () => {
+      (await (db.prepare(`
         UPDATE orders SET order_status = 'Cancelled', updated_at = datetime('now') WHERE id = ?
-      `).run(order.id);
-      db.prepare(`
+      `).run(order.id)));
+      (await (db.prepare(`
         UPDATE payment_transactions SET refund_id = ?, status = ?,
           updated_at = datetime('now') WHERE order_number = ?
-      `).run(refund.id, refund.status === "processed" ? "refunded" : "refund_pending", order.order_number);
+      `).run(refund.id, refund.status === "processed" ? "refunded" : "refund_pending", order.order_number)));
       if (refund.status === "processed") {
-        db.prepare("UPDATE orders SET payment_status = 'Refunded' WHERE id = ?").run(order.id);
+        (await (db.prepare("UPDATE orders SET payment_status = 'Refunded' WHERE id = ?").run(order.id)));
       }
-      addCustomerNotification(id, "refund", "Cancellation and refund started",
-        `Order ${order.order_number} was cancelled. Refund status: ${refund.status}.`);
-    });
+      (await (addCustomerNotification(id, "refund", "Cancellation and refund started",
+        `Order ${order.order_number} was cancelled. Refund status: ${refund.status}.`)));
+    })));
   } else {
-    withTransaction(() => {
-      db.prepare(`
+    (await (withTransaction(async () => {
+      (await (db.prepare(`
         UPDATE orders SET order_status = 'Cancelled', updated_at = datetime('now') WHERE id = ?
-      `).run(order.id);
-      addCustomerNotification(id, "order", "Order cancelled", `Order ${order.order_number} was cancelled.`);
-    });
+      `).run(order.id)));
+      (await (addCustomerNotification(id, "order", "Order cancelled", `Order ${order.order_number} was cancelled.`)));
+    })));
   }
-  return getCustomerOrder(id, order.order_number);
+  return (await (getCustomerOrder(id, order.order_number)));
 }

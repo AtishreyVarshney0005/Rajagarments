@@ -24,22 +24,22 @@ after(() => {
   rmSync(temporaryDirectory, { recursive: true, force: true });
 });
 
-test("catalog updates validate IDs and keep database writes atomic", () => {
-  catalog.seedCatalog({
+test("catalog updates validate IDs and keep database writes atomic", async () => {
+  await catalog.seedCatalog({
     categories: ["Men"],
     products: [{ id: 1, name: "Test shirt", category: "Men", price: 1000, mrp: 1200, stock: 5 }],
   });
 
-  assert.throws(() => catalog.replaceProducts([
+  await assert.rejects(() => catalog.replaceProducts([
     { name: "Missing ID", category: "Men", price: 1000, mrp: 1200 },
   ]), /Every product must have an ID/);
-  assert.equal(catalog.getProducts().length, 1);
-  assert.throws(() => catalog.replaceCategories(["Women"]), /Move products out of Men/);
-  assert.equal(catalog.getCategories().some((category) => category.name === "Men"), true);
+  assert.equal((await catalog.getProducts()).length, 1);
+  await assert.rejects(() => catalog.replaceCategories(["Women"]), /Move products out of Men/);
+  assert.equal((await catalog.getCategories()).some((category) => category.name === "Men"), true);
 });
 
-test("manual paid orders persist customer and dashboard totals", () => {
-  const saved = orders.replaceOrders([{
+test("manual paid orders persist customer and dashboard totals", async () => {
+  const saved = await orders.replaceOrders([{
     orderNumber: "RG-1234567",
     customerName: "Raja Customer",
     customerEmail: "customer@example.com",
@@ -52,15 +52,15 @@ test("manual paid orders persist customer and dashboard totals", () => {
   }]);
 
   assert.equal(saved.length, 1);
-  assert.equal(orders.getCustomers()[0].orderCount, 1);
-  assert.equal(orders.getDashboardSummary().paidSales, 1150);
-  assert.throws(() => orders.replaceOrders([{
+  assert.equal((await orders.getCustomers())[0].orderCount, 1);
+  assert.equal((await orders.getDashboardSummary()).paidSales, 1150);
+  await assert.rejects(() => orders.replaceOrders([{
     orderNumber: "RG-BAD",
     customerName: "No contact",
     productId: 1,
     quantity: 1,
   }]), /at least one customer contact/);
-  assert.equal(orders.getOrders().length, 1);
+  assert.equal((await orders.getOrders()).length, 1);
 });
 
 test("carousel storage rejects more than eight slides without changing saved data", async () => {
@@ -76,7 +76,7 @@ test("carousel storage rejects more than eight slides without changing saved dat
     alt: "Test banner",
   }));
   await assert.rejects(() => carousel.replaceCarouselSlides(nineSlides, []), /between 1 and 8/);
-  assert.equal(carousel.getCarouselSlides().length, 1);
+  assert.equal((await carousel.getCarouselSlides()).length, 1);
 });
 
 test("owner password hashes verify without storing plaintext", async () => {
@@ -112,7 +112,7 @@ test("customer accounts use email sign-in and appear in the admin customer list"
     "correct horse battery staple",
   );
   assert.equal(signedIn.name, "Raja Customer");
-  assert.equal(orders.getCustomers().some((customer) =>
+  assert.equal((await orders.getCustomers()).some((customer) =>
     customer.email === "customer@example.com" &&
     customer.registered
   ), true);

@@ -17,11 +17,11 @@ function normalizeCategoryName(value) {
   return name;
 }
 
-function ensureCategory(name, color = null) {
+async function ensureCategory(name, color = null) {
   const categoryName = normalizeCategoryName(name);
-  db.prepare("INSERT INTO categories(name, color) VALUES (?, ?) ON CONFLICT(name) DO NOTHING")
-    .run(categoryName, typeof color === "string" ? color.slice(0, 20) : null);
-  return db.prepare("SELECT id FROM categories WHERE name = ?").get(categoryName).id;
+  (await (db.prepare("INSERT INTO categories(name, color) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    .run(categoryName, typeof color === "string" ? color.slice(0, 20) : null)));
+  return (await (db.prepare("SELECT id FROM categories WHERE lower(name) = lower(?)").get(categoryName))).id;
 }
 
 function normalizeProduct(product) {
@@ -95,25 +95,25 @@ function rowToProduct(row) {
   };
 }
 
-export function getCategories() {
-  return db.prepare("SELECT id, name, color FROM categories ORDER BY name COLLATE NOCASE").all();
+export async function getCategories() {
+  return (await (db.prepare("SELECT id, name, color FROM categories ORDER BY name COLLATE NOCASE").all()));
 }
 
-export function getProducts() {
-  const rows = db.prepare(`
+export async function getProducts() {
+  const rows = (await (db.prepare(`
     SELECT products.*, categories.name AS category
     FROM products
     JOIN categories ON categories.id = products.category_id
     ORDER BY products.id
-  `).all();
+  `).all()));
   return rows.map(rowToProduct);
 }
 
-function insertProduct(product) {
+async function insertProduct(product) {
   const normalized = normalizeProduct(product);
-  const categoryId = ensureCategory(normalized.category);
+  const categoryId = (await (ensureCategory(normalized.category)));
   if (normalized.id === null) {
-    db.prepare(`
+    (await (db.prepare(`
       INSERT INTO products(name, category_id, type, price, mrp, stock, image, description, extra_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -126,9 +126,9 @@ function insertProduct(product) {
       normalized.image,
       normalized.description,
       normalized.extraJson,
-    );
+    )));
   } else {
-    db.prepare(`
+    (await (db.prepare(`
       INSERT INTO products(id, name, category_id, type, price, mrp, stock, image, description, extra_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
@@ -153,11 +153,11 @@ function insertProduct(product) {
       normalized.image,
       normalized.description,
       normalized.extraJson,
-    );
+    )));
   }
 }
 
-export function replaceProducts(products) {
+export async function replaceProducts(products) {
   if (!Array.isArray(products) || products.length > MAX_PRODUCTS) {
     throw new Error(`Products must be a list with no more than ${MAX_PRODUCTS} entries.`);
   }
@@ -169,19 +169,20 @@ export function replaceProducts(products) {
     seenIds.add(normalized.id);
   });
 
-  withTransaction(() => {
-    products.forEach(insertProduct);
+  (await (withTransaction(async () => {
+    for (const product of products) await insertProduct(product);
     if (seenIds.size) {
       const placeholders = [...seenIds].map(() => "?").join(",");
-      db.prepare(`DELETE FROM products WHERE id NOT IN (${placeholders})`).run(...seenIds);
+      (await (db.prepare(`DELETE FROM products WHERE id NOT IN (${placeholders})`).run(...seenIds)));
     } else {
-      db.prepare("DELETE FROM products").run();
+      (await (db.prepare("DELETE FROM products").run()));
     }
-  });
-  return getProducts();
+  })));
+  await db.syncIdentity("products");
+  return (await (getProducts()));
 }
 
-export function replaceCategories(categories) {
+export async function replaceCategories(categories) {
   if (!Array.isArray(categories) || categories.length > 100) {
     throw new Error("Categories must be a list with no more than 100 entries.");
   }
@@ -189,43 +190,45 @@ export function replaceCategories(categories) {
   if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
     throw new Error("Category names must be unique.");
   }
-  const used = db.prepare(`
+  const used = (await (db.prepare(`
     SELECT DISTINCT categories.name
     FROM products JOIN categories ON categories.id = products.category_id
-  `).all().map((row) => row.name);
+  `).all())).map((row) => row.name);
   const missingUsed = used.filter((name) => !names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
   if (missingUsed.length) {
     throw new Error(`Move products out of ${missingUsed.join(", ")} before deleting those categories.`);
   }
 
-  withTransaction(() => {
-    names.forEach((name) => ensureCategory(name));
-    const keptIds = names.map((name) => db.prepare("SELECT id FROM categories WHERE name = ?").get(name).id);
-    if (keptIds.length) {
-      db.prepare(`DELETE FROM categories WHERE id NOT IN (${keptIds.map(() => "?").join(",")})`).run(...keptIds);
-    } else {
-      db.prepare("DELETE FROM categories").run();
+  (await (withTransaction(async () => {
+    for (const name of names) await ensureCategory(name);
+    const keptIds = [];
+    for (const name of names) {
+      keptIds.push((await (db.prepare("SELECT id FROM categories WHERE lower(name) = lower(?)").get(name))).id);
     }
-  });
-  return getCategories();
+    if (keptIds.length) {
+      (await (db.prepare(`DELETE FROM categories WHERE id NOT IN (${keptIds.map(() => "?").join(",")})`).run(...keptIds)));
+    } else {
+      (await (db.prepare("DELETE FROM categories").run()));
+    }
+  })));
+  return (await (getCategories()));
 }
 
-export function seedCatalog({ products = [], categories = [] }) {
-  const productCount = db.prepare("SELECT COUNT(*) AS count FROM products").get().count;
-  if (productCount > 0) return { seeded: false, products: getProducts(), categories: getCategories() };
+export async function seedCatalog({ products = [], categories = [] }) {
+  const productCount = (await (db.prepare("SELECT COUNT(*) AS count FROM products").get())).count;
+  if (productCount > 0) return { seeded: false, products: (await (getProducts())), categories: (await (getCategories())) };
 
   if (!Array.isArray(products) || products.length > MAX_PRODUCTS || !Array.isArray(categories) || categories.length > 100) {
     throw new Error("Initial catalog is invalid.");
   }
   const categoryNames = [...new Set([...DEFAULT_CATEGORIES, ...categories.map((item) => typeof item === "string" ? item : item?.name)])]
     .filter((name) => typeof name === "string" && name.trim());
-  withTransaction(() => {
-    categoryNames.forEach((name) => ensureCategory(name));
-    if (products.length) {
-      products.forEach(insertProduct);
-    }
-  });
-  return { seeded: products.length > 0, products: getProducts(), categories: getCategories() };
+  (await (withTransaction(async () => {
+    for (const name of categoryNames) await ensureCategory(name);
+    for (const product of products) await insertProduct(product);
+  })));
+  await db.syncIdentity("products");
+  return { seeded: products.length > 0, products: (await (getProducts())), categories: (await (getCategories())) };
 }
 
 export { DEFAULT_CATEGORIES };

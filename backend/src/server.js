@@ -75,6 +75,7 @@ import {
   getOrders,
   replaceOrders,
 } from "./orders.js";
+import { initializeStorage, readCarouselImage, usesRemoteStorage } from "./storage.js";
 
 const serverDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.env.PORT || 3001);
@@ -91,6 +92,7 @@ if (new URL(appOrigin).origin !== appOrigin) {
 if (secureCookies && new URL(appOrigin).protocol !== "https:") {
   throw new Error("Set APP_ORIGIN to the HTTPS storefront origin when NODE_ENV=production.");
 }
+await initializeStorage();
 
 const app = express();
 const upload = multer({
@@ -113,18 +115,18 @@ app.post("/api/payments/razorpay/webhook", express.raw({ type: "application/json
     }
     const eventId = request.get("x-razorpay-event-id");
     if (eventId && eventId.length <= 100) {
-      const inserted = db.prepare(`
+      const inserted = (await (db.prepare(`
         INSERT INTO razorpay_webhook_events(event_id, event_type)
         VALUES (?, ?)
         ON CONFLICT(event_id) DO NOTHING
-      `).run(eventId, String(event.event || "unknown").slice(0, 100));
+      `).run(eventId, String(event.event || "unknown").slice(0, 100))));
       if (!inserted.changes) return response.status(200).json({ received: true, duplicate: true });
     }
     try {
-      await handleRazorpayWebhook(event);
+      await (await (handleRazorpayWebhook(event)));
     } catch (error) {
       if (eventId && eventId.length <= 100) {
-        db.prepare("DELETE FROM razorpay_webhook_events WHERE event_id = ?").run(eventId);
+        (await (db.prepare("DELETE FROM razorpay_webhook_events WHERE event_id = ?").run(eventId)));
       }
       throw error;
     }
@@ -143,19 +145,19 @@ app.use(["/api/customer", "/api/auth/customer"], (request, response, next) => {
 });
 
 app.get("/api/health", (request, response) => response.json({ status: "ok" }));
-app.get("/api/auth/csrf", (request, response, next) => issueCsrfToken(request, response, secureCookies, next));
+app.get("/api/auth/csrf", async (request, response, next) => (await (issueCsrfToken(request, response, secureCookies, next))));
 app.get("/api/auth/me", getCurrentOwner);
-app.post("/api/auth/login", (request, response) => loginOwner(request, response, secureCookies));
-app.post("/api/auth/logout", requireOwner, (request, response) => logoutOwner(request, response, secureCookies));
+app.post("/api/auth/login", async (request, response) => (await (loginOwner(request, response, secureCookies))));
+app.post("/api/auth/logout", requireOwner, async (request, response) => (await (logoutOwner(request, response, secureCookies))));
 app.get("/api/auth/customer/me", getCurrentCustomer);
-app.post("/api/auth/customer/signup", (request, response, next) => signupCustomer(request, response, secureCookies, next));
-app.post("/api/auth/customer/login", (request, response) => loginCustomer(request, response, secureCookies));
-app.post("/api/auth/customer/logout", requireCustomer, (request, response) => logoutCustomer(request, response, secureCookies));
-app.get("/api/customer/account", requireCustomer, (request, response) =>
-  response.json(getCustomerAccountData(request.session.customer_id)));
+app.post("/api/auth/customer/signup", async (request, response, next) => (await (signupCustomer(request, response, secureCookies, next))));
+app.post("/api/auth/customer/login", async (request, response) => (await (loginCustomer(request, response, secureCookies))));
+app.post("/api/auth/customer/logout", requireCustomer, async (request, response) => (await (logoutCustomer(request, response, secureCookies))));
+app.get("/api/customer/account", requireCustomer, async (request, response) =>
+  response.json((await (getCustomerAccountData(request.session.customer_id)))));
 app.put("/api/customer/profile", requireCustomer, async (request, response, next) => {
   try {
-    return response.json({ customer: await updateCustomerProfile(request.session.customer_id, request.body || {}) });
+    return response.json({ customer: await (await (updateCustomerProfile(request.session.customer_id, request.body || {}))) });
   } catch (error) {
     return next(error);
   }
@@ -163,21 +165,21 @@ app.put("/api/customer/profile", requireCustomer, async (request, response, next
 app.post("/api/customer/avatar", requireCustomer, upload.single("avatar"), async (request, response, next) => {
   try {
     if (!request.file) return response.status(400).json({ error: "Choose a profile photo to upload." });
-    return response.json({ customer: await updateCustomerAvatar(request.session.customer_id, request.file) });
+    return response.json({ customer: await (await (updateCustomerAvatar(request.session.customer_id, request.file))) });
   } catch (error) {
     return next(error);
   }
 });
 app.delete("/api/customer/avatar", requireCustomer, async (request, response, next) => {
   try {
-    return response.json({ customer: await deleteCustomerAvatar(request.session.customer_id) });
+    return response.json({ customer: await (await (deleteCustomerAvatar(request.session.customer_id))) });
   } catch (error) {
     return next(error);
   }
 });
 app.get("/api/customer/avatar", requireCustomer, async (request, response, next) => {
   try {
-    const image = await readCustomerAvatar(request.session.customer_id);
+    const image = await (await (readCustomerAvatar(request.session.customer_id)));
     response.setHeader("Cache-Control", "private, no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     return response.type(image.contentType).send(image.buffer);
@@ -187,69 +189,69 @@ app.get("/api/customer/avatar", requireCustomer, async (request, response, next)
 });
 app.put("/api/customer/password", requireCustomer, async (request, response, next) => {
   try {
-    await changeCustomerPassword(
+    await (await (changeCustomerPassword(
       request.session.customer_id,
       request.body?.currentPassword,
       request.body?.newPassword,
-    );
-    db.prepare("DELETE FROM sessions WHERE customer_id = ? AND session_hash <> ?")
-      .run(request.session.customer_id, request.session.session_hash);
+    )));
+    (await (db.prepare("DELETE FROM sessions WHERE customer_id = ? AND session_hash <> ?")
+      .run(request.session.customer_id, request.session.session_hash)));
     return response.json({ updated: true });
   } catch (error) {
     return next(error);
   }
 });
-app.get("/api/customer/addresses", requireCustomer, (request, response) =>
-  response.json(getCustomerAccountData(request.session.customer_id).addresses));
-app.post("/api/customer/addresses", requireCustomer, (request, response) =>
-  response.status(201).json(saveCustomerAddress(request.session.customer_id, request.body)));
-app.put("/api/customer/addresses/:id", requireCustomer, (request, response) =>
-  response.json(saveCustomerAddress(request.session.customer_id, request.body, Number(request.params.id))));
-app.delete("/api/customer/addresses/:id", requireCustomer, (request, response) => {
-  deleteCustomerAddress(request.session.customer_id, Number(request.params.id));
+app.get("/api/customer/addresses", requireCustomer, async (request, response) =>
+  response.json((await (getCustomerAccountData(request.session.customer_id))).addresses));
+app.post("/api/customer/addresses", requireCustomer, async (request, response) =>
+  response.status(201).json((await (saveCustomerAddress(request.session.customer_id, request.body)))));
+app.put("/api/customer/addresses/:id", requireCustomer, async (request, response) =>
+  response.json((await (saveCustomerAddress(request.session.customer_id, request.body, Number(request.params.id))))));
+app.delete("/api/customer/addresses/:id", requireCustomer, async (request, response) => {
+  (await (deleteCustomerAddress(request.session.customer_id, Number(request.params.id))));
   response.status(204).end();
 });
-app.put("/api/customer/wishlist", requireCustomer, (request, response) =>
-  response.json({ productIds: setCustomerWishlist(request.session.customer_id, request.body?.productIds) }));
-app.post("/api/customer/recently-viewed", requireCustomer, (request, response) => {
-  addRecentlyViewedProduct(request.session.customer_id, request.body?.productId);
+app.put("/api/customer/wishlist", requireCustomer, async (request, response) =>
+  response.json({ productIds: (await (setCustomerWishlist(request.session.customer_id, request.body?.productIds))) }));
+app.post("/api/customer/recently-viewed", requireCustomer, async (request, response) => {
+  (await (addRecentlyViewedProduct(request.session.customer_id, request.body?.productId)));
   response.status(204).end();
 });
-app.post("/api/customer/notifications/:id/read", requireCustomer, (request, response) => {
-  markCustomerNotificationRead(request.session.customer_id, Number(request.params.id));
+app.post("/api/customer/notifications/:id/read", requireCustomer, async (request, response) => {
+  (await (markCustomerNotificationRead(request.session.customer_id, Number(request.params.id))));
   response.status(204).end();
 });
-app.post("/api/customer/requests", requireCustomer, (request, response) =>
-  response.status(201).json(createCustomerRequest(request.session.customer_id, request.body)));
-app.post("/api/customer/support-tickets", requireCustomer, (request, response) =>
-  response.status(201).json(createCustomerTicket(request.session.customer_id, request.body)));
-app.post("/api/customer/reviews", requireCustomer, (request, response) =>
-  response.status(201).json(submitCustomerReview(request.session.customer_id, request.body)));
+app.post("/api/customer/requests", requireCustomer, async (request, response) =>
+  response.status(201).json((await (createCustomerRequest(request.session.customer_id, request.body)))));
+app.post("/api/customer/support-tickets", requireCustomer, async (request, response) =>
+  response.status(201).json((await (createCustomerTicket(request.session.customer_id, request.body)))));
+app.post("/api/customer/reviews", requireCustomer, async (request, response) =>
+  response.status(201).json((await (submitCustomerReview(request.session.customer_id, request.body)))));
 app.post("/api/customer/checkout/orders", requireCustomer, async (request, response, next) => {
   try {
-    return response.status(201).json(await createCustomerCheckout(request.session.customer_id, request.body));
+    return response.status(201).json(await (await (createCustomerCheckout(request.session.customer_id, request.body))));
   } catch (error) {
     return next(error);
   }
 });
 app.post("/api/customer/checkout/verify", requireCustomer, async (request, response, next) => {
   try {
-    const orderNumber = await verifyCustomerCheckout(request.session.customer_id, request.body);
-    return response.json({ order: getCustomerOrder(request.session.customer_id, orderNumber) });
+    const orderNumber = await (await (verifyCustomerCheckout(request.session.customer_id, request.body)));
+    return response.json({ order: (await (getCustomerOrder(request.session.customer_id, orderNumber))) });
   } catch (error) {
     return next(error);
   }
 });
 app.post("/api/customer/orders/:orderNumber/cancel", requireCustomer, async (request, response, next) => {
   try {
-    const order = await cancelAndRefundCustomerOrder(request.session.customer_id, request.params.orderNumber);
+    const order = await (await (cancelAndRefundCustomerOrder(request.session.customer_id, request.params.orderNumber)));
     return response.json({ order });
   } catch (error) {
     return next(error);
   }
 });
-app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, (request, response) => {
-  const order = getCustomerOrder(request.session.customer_id, request.params.orderNumber);
+app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, async (request, response) => {
+  const order = (await (getCustomerOrder(request.session.customer_id, request.params.orderNumber)));
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
   })[character]);
@@ -276,68 +278,68 @@ app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, (request, 
   response.send(html);
 });
 
-app.get("/api/storefront/catalog", (request, response) => {
-  response.json({ products: getProducts(), categories: getCategories().map((category) => category.name) });
+app.get("/api/storefront/catalog", async (request, response) => {
+  response.json({ products: (await (getProducts())), categories: (await (getCategories())).map((category) => category.name) });
 });
-app.get("/api/storefront/carousel", (request, response) => response.json(getCarouselSlides()));
-app.get("/api/storefront/products/:id/reviews", (request, response) =>
-  response.json(getPublicProductReviews(request.params.id)));
+app.get("/api/storefront/carousel", async (request, response) => response.json((await (getCarouselSlides()))));
+app.get("/api/storefront/products/:id/reviews", async (request, response) =>
+  response.json((await (getPublicProductReviews(request.params.id)))));
 
-app.get("/api/admin/bootstrap", requireOwner, (request, response) => {
-  response.json({ complete: db.prepare("SELECT COUNT(*) AS count FROM products").get().count > 0 });
+app.get("/api/admin/bootstrap", requireOwner, async (request, response) => {
+  response.json({ complete: (await (db.prepare("SELECT COUNT(*) AS count FROM products").get())).count > 0 });
 });
 app.post("/api/admin/bootstrap", requireOwner, async (request, response) => {
-  const catalog = seedCatalog({
+  const catalog = (await (seedCatalog({
     products: request.body?.products,
     categories: request.body?.categories,
-  });
-  const carousel = await seedCarouselSlides(request.body?.carousel);
+  })));
+  const carousel = await (await (seedCarouselSlides(request.body?.carousel)));
   response.json({
     ...catalog,
     categories: catalog.categories.map((category) => category.name),
     carousel,
-    summary: getDashboardSummary(),
-    orders: getOrders(),
-    customers: getCustomers(),
+    summary: (await (getDashboardSummary())),
+    orders: (await (getOrders())),
+    customers: (await (getCustomers())),
   });
 });
 
-app.get("/api/admin/products", requireOwner, (request, response) => response.json(getProducts()));
-app.put("/api/admin/products", requireOwner, (request, response) => {
-  response.json(replaceProducts(request.body?.products));
+app.get("/api/admin/products", requireOwner, async (request, response) => response.json((await (getProducts()))));
+app.put("/api/admin/products", requireOwner, async (request, response) => {
+  response.json((await (replaceProducts(request.body?.products))));
 });
-app.get("/api/admin/categories", requireOwner, (request, response) => response.json(getCategories().map((category) => category.name)));
-app.put("/api/admin/categories", requireOwner, (request, response) => {
-  response.json(replaceCategories(request.body?.categories).map((category) => category.name));
+app.get("/api/admin/categories", requireOwner, async (request, response) => response.json((await (getCategories())).map((category) => category.name)));
+app.put("/api/admin/categories", requireOwner, async (request, response) => {
+  response.json((await (replaceCategories(request.body?.categories))).map((category) => category.name));
 });
-app.get("/api/admin/orders", requireOwner, (request, response) => response.json(getOrders()));
-app.put("/api/admin/orders", requireOwner, (request, response) => {
-  response.json(replaceOrders(request.body?.orders));
+app.get("/api/admin/orders", requireOwner, async (request, response) => response.json((await (getOrders()))));
+app.put("/api/admin/orders", requireOwner, async (request, response) => {
+  response.json((await (replaceOrders(request.body?.orders))));
 });
-app.get("/api/admin/customers", requireOwner, (request, response) => response.json(getCustomers()));
-app.get("/api/admin/summary", requireOwner, (request, response) => response.json(getDashboardSummary()));
-app.get("/api/admin/customer-requests", requireOwner, (request, response) =>
-  response.json(getAdminCustomerRequests()));
-app.put("/api/admin/customer-requests/:id", requireOwner, (request, response) =>
-  response.json(updateAdminCustomerRequest(Number(request.params.id), request.body?.status, request.body?.adminNote)));
-app.get("/api/admin/support-tickets", requireOwner, (request, response) =>
-  response.json(getAdminSupportTickets()));
-app.get("/api/admin/customer-reviews", requireOwner, (request, response) =>
-  response.json(getAdminCustomerReviews()));
-app.put("/api/admin/customer-reviews/:id", requireOwner, (request, response) =>
-  response.json(updateAdminCustomerReview(Number(request.params.id), request.body?.status)));
-app.put("/api/admin/support-tickets/:id", requireOwner, (request, response) =>
-  response.json(updateAdminSupportTicket(Number(request.params.id), request.body?.status, request.body?.adminReply)));
-app.get("/api/admin/coupons", requireOwner, (request, response) => response.json(getAdminCoupons()));
-app.post("/api/admin/coupons", requireOwner, (request, response) =>
-  response.status(201).json(saveAdminCoupon(request.body)));
-app.put("/api/admin/coupons/:id", requireOwner, (request, response) =>
-  response.json(saveAdminCoupon(request.body, Number(request.params.id))));
-app.delete("/api/admin/coupons/:id", requireOwner, (request, response) => {
-  deleteAdminCoupon(Number(request.params.id));
+app.get("/api/admin/customers", requireOwner, async (request, response) => response.json((await (getCustomers()))));
+app.get("/api/admin/summary", requireOwner, async (request, response) => response.json((await (getDashboardSummary()))));
+app.get("/api/admin/customer-requests", requireOwner, async (request, response) =>
+  response.json((await (getAdminCustomerRequests()))));
+app.put("/api/admin/customer-requests/:id", requireOwner, async (request, response) =>
+  response.json((await (updateAdminCustomerRequest(Number(request.params.id), request.body?.status, request.body?.adminNote)))));
+app.get("/api/admin/support-tickets", requireOwner, async (request, response) =>
+  response.json((await (getAdminSupportTickets()))));
+app.get("/api/admin/customer-reviews", requireOwner, async (request, response) =>
+  response.json((await (getAdminCustomerReviews()))));
+app.put("/api/admin/customer-reviews/:id", requireOwner, async (request, response) =>
+  response.json((await (updateAdminCustomerReview(Number(request.params.id), request.body?.status)))));
+app.put("/api/admin/support-tickets/:id", requireOwner, async (request, response) =>
+  response.json((await (updateAdminSupportTicket(Number(request.params.id), request.body?.status, request.body?.adminReply)))));
+app.get("/api/admin/coupons", requireOwner, async (request, response) => response.json((await (getAdminCoupons()))));
+app.post("/api/admin/coupons", requireOwner, async (request, response) =>
+  response.status(201).json((await (saveAdminCoupon(request.body)))));
+app.put("/api/admin/coupons/:id", requireOwner, async (request, response) =>
+  response.json((await (saveAdminCoupon(request.body, Number(request.params.id))))));
+app.delete("/api/admin/coupons/:id", requireOwner, async (request, response) => {
+  (await (deleteAdminCoupon(Number(request.params.id))));
   response.status(204).end();
 });
-app.get("/api/admin/carousel", requireOwner, (request, response) => response.json(getCarouselSlides()));
+app.get("/api/admin/carousel", requireOwner, async (request, response) => response.json((await (getCarouselSlides()))));
 app.put("/api/admin/carousel", requireOwner, upload.array("images", 8), async (request, response) => {
   let slides;
   try {
@@ -345,17 +347,34 @@ app.put("/api/admin/carousel", requireOwner, upload.array("images", 8), async (r
   } catch (error) {
     return response.status(400).json({ error: "Carousel slide data is invalid." });
   }
-  response.json(await replaceCarouselSlides(slides, request.files || []));
+  response.json(await (await (replaceCarouselSlides(slides, request.files || []))));
 });
 
-const uploadsDirectory = resolve(serverDirectory, process.env.UPLOADS_PATH || "./uploads");
-await mkdir(uploadsDirectory, { recursive: true });
-app.use("/uploads", express.static(uploadsDirectory, {
-  dotfiles: "deny",
-  immutable: true,
-  maxAge: "1y",
-  fallthrough: false,
-}));
+app.get("/uploads/carousel/:fileName", async (request, response, next) => {
+  const { fileName } = request.params;
+  if (!/^[a-f0-9-]{36}\.(jpg|png|webp|gif|avif)$/i.test(fileName)) {
+    return response.status(404).json({ error: "Carousel image not found." });
+  }
+  try {
+    const image = await readCarouselImage(fileName);
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    return response.type(image.contentType).send(image.buffer);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+if (!usesRemoteStorage) {
+  const uploadsDirectory = resolve(serverDirectory, process.env.UPLOADS_PATH || "./uploads");
+  await mkdir(uploadsDirectory, { recursive: true });
+  app.use("/uploads", express.static(uploadsDirectory, {
+    dotfiles: "deny",
+    immutable: true,
+    maxAge: "1y",
+    fallthrough: false,
+  }));
+}
 
 app.use((error, request, response, next) => {
   if (response.headersSent) return next(error);
@@ -381,8 +400,13 @@ const server = app.listen(port, () => {
 });
 
 function shutdown() {
-  server.close(() => {
-    db.close();
+  server.close(async () => {
+    try {
+      await db.close();
+    } catch (error) {
+      console.error("Could not close the database cleanly.", error);
+      process.exitCode = 1;
+    }
     process.exit(0);
   });
 }

@@ -53,28 +53,28 @@ function isTrustedOrigin(origin) {
   }
 }
 
-function createSession(ownerId = null, customerId = null) {
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
+async function createSession(ownerId = null, customerId = null) {
+  (await (db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now())));
   const token = randomBytes(32).toString("base64url");
   const csrfToken = randomBytes(32).toString("base64url");
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  db.prepare(`
+  (await (db.prepare(`
     INSERT INTO sessions(session_hash, csrf_token, owner_id, customer_id, expires_at)
     VALUES (?, ?, ?, ?, ?)
-  `).run(hashSessionToken(token), csrfToken, ownerId, customerId, expiresAt);
+  `).run(hashSessionToken(token), csrfToken, ownerId, customerId, expiresAt)));
   return { token, csrfToken, ownerId, expiresAt };
 }
 
-function findSession(token) {
+async function findSession(token) {
   if (!token || token.length > 200) return null;
-  const session = db.prepare(`
+  const session = (await (db.prepare(`
     SELECT session_hash, csrf_token, owner_id, customer_id, expires_at
     FROM sessions
     WHERE session_hash = ?
-  `).get(hashSessionToken(token));
+  `).get(hashSessionToken(token))));
   if (!session) return null;
   if (session.expires_at <= Date.now()) {
-    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(session.session_hash);
+    (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(session.session_hash)));
     return null;
   }
   return session;
@@ -100,18 +100,18 @@ export async function verifyOwnerPassword(password, encodedHash) {
   return timingSafeEqual(actual, expected);
 }
 
-export function attachSession(request, response, next) {
+export async function attachSession(request, response, next) {
   try {
-    request.session = findSession(readCookie(request, COOKIE_NAME));
+    request.session = (await (findSession(readCookie(request, COOKIE_NAME))));
     next();
   } catch (error) {
     next(error);
   }
 }
 
-export function issueCsrfToken(request, response, secure, next) {
+export async function issueCsrfToken(request, response, secure, next) {
   try {
-    const session = request.session || createSession();
+    const session = request.session || (await (createSession()));
     const csrfToken = session.csrf_token || session.csrfToken;
     if (!csrfToken) throw new Error("Could not issue a CSRF token for the current session.");
     response.setHeader("Set-Cookie", sessionCookie(
@@ -158,20 +158,20 @@ export function getCurrentOwner(request, response) {
   return response.json({ authenticated: true, userId: request.session.owner_id });
 }
 
-export function getCurrentCustomer(request, response) {
+export async function getCurrentCustomer(request, response) {
   const customer = request.session?.customer_id
-    ? getCustomerAccountById(request.session.customer_id)
+    ? (await (getCustomerAccountById(request.session.customer_id)))
     : null;
   return response.json({ authenticated: Boolean(customer), customer });
 }
 
 export async function signupCustomer(request, response, secure, next) {
   try {
-    const customer = await createCustomerAccount(request.body || {});
+    const customer = await (await (createCustomerAccount(request.body || {})));
     if (request.session) {
-      db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+      (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash)));
     }
-    const session = createSession(null, customer.id);
+    const session = (await (createSession(null, customer.id)));
     response.setHeader("Set-Cookie", sessionCookie(session.token, secure));
     return response.status(201).json({ authenticated: true, customer, csrfToken: session.csrfToken });
   } catch (error) {
@@ -196,7 +196,7 @@ export async function loginCustomer(request, response, secure) {
     customerLoginAttempts.set(address, { startedAt: now, count: 0 });
   }
 
-  const customer = await authenticateCustomerAccount(request.body?.email, request.body?.password);
+  const customer = await (await (authenticateCustomerAccount(request.body?.email, request.body?.password)));
   if (!customer) {
     const current = customerLoginAttempts.get(address);
     customerLoginAttempts.set(address, { ...current, count: (current?.count || 0) + 1 });
@@ -205,16 +205,16 @@ export async function loginCustomer(request, response, secure) {
 
   customerLoginAttempts.delete(address);
   if (request.session) {
-    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+    (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash)));
   }
-  const session = createSession(null, customer.id);
+  const session = (await (createSession(null, customer.id)));
   response.setHeader("Set-Cookie", sessionCookie(session.token, secure));
   return response.json({ authenticated: true, customer, csrfToken: session.csrfToken });
 }
 
-export function logoutCustomer(request, response, secure) {
+export async function logoutCustomer(request, response, secure) {
   if (request.session) {
-    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+    (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash)));
   }
   response.setHeader("Set-Cookie", clearSessionCookie(secure));
   return response.json({ authenticated: false });
@@ -240,7 +240,7 @@ export async function loginOwner(request, response, secure) {
   }
   let validPassword = false;
   try {
-    validPassword = await verifyOwnerPassword(password, process.env.ADMIN_PASSWORD_HASH || "");
+    validPassword = await (await (verifyOwnerPassword(password, process.env.ADMIN_PASSWORD_HASH || "")));
   } catch (error) {
     return response.status(500).json({ error: "Owner credentials are not configured correctly." });
   }
@@ -253,16 +253,16 @@ export async function loginOwner(request, response, secure) {
 
   loginAttempts.delete(address);
   if (request.session) {
-    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+    (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash)));
   }
-  const session = createSession(userId);
+  const session = (await (createSession(userId)));
   response.setHeader("Set-Cookie", sessionCookie(session.token, secure));
   return response.json({ authenticated: true, userId, csrfToken: session.csrfToken });
 }
 
-export function logoutOwner(request, response, secure) {
+export async function logoutOwner(request, response, secure) {
   if (request.session) {
-    db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash);
+    (await (db.prepare("DELETE FROM sessions WHERE session_hash = ?").run(request.session.session_hash)));
   }
   response.setHeader("Set-Cookie", clearSessionCookie(secure));
   response.json({ authenticated: false });

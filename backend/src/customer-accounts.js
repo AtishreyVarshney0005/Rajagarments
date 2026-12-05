@@ -1,14 +1,15 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { dirname, extname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { db, withTransaction } from "./db.js";
+import {
+  readCustomerAvatarFile,
+  removeCustomerAvatar,
+  saveCustomerAvatar,
+} from "./storage.js";
 
 const scryptAsync = promisify(scrypt);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_AVATAR_BYTES = 3 * 1024 * 1024;
-const backendDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function invalidAccount(message) {
   const error = new Error(message);
@@ -58,16 +59,10 @@ function avatarExtension(buffer) {
   return "";
 }
 
-function customerAvatarDirectory() {
-  return resolve(backendDirectory, process.env.CUSTOMER_AVATARS_PATH || "./private/customer-avatars");
-}
-
 async function removeManagedAvatar(fileName) {
   if (!/^([a-f0-9-]{36})\.(jpg|png|webp)$/i.test(fileName || "")) return;
-  await unlink(join(customerAvatarDirectory(), fileName)).catch((error) => {
-    if (error.code !== "ENOENT") {
-      console.error("Could not remove a retired customer profile photo.", error);
-    }
+  await removeCustomerAvatar(fileName).catch((error) => {
+    console.error("Could not remove a retired customer profile photo.", error);
   });
 }
 
@@ -111,18 +106,18 @@ export async function createCustomerAccount({ name, email, password, phone = "" 
   if (typeof password !== "string" || password.length < 8 || password.length > 128) {
     throw invalidAccount("Password must be between 8 and 128 characters.");
   }
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await (await (hashPassword(password)));
 
   try {
-    const result = db.prepare(`
+    const result = (await (db.prepare(`
       INSERT INTO customer_accounts(name, email, phone, password_hash)
       VALUES (?, ?, ?, ?)
-    `).run(normalizedName, normalizedEmail, normalizedPhone, passwordHash);
-    db.prepare(`
+    `).run(normalizedName, normalizedEmail, normalizedPhone, passwordHash)));
+    (await (db.prepare(`
       UPDATE orders SET customer_id = ?, updated_at = datetime('now')
       WHERE customer_id IS NULL AND lower(customer_email) = lower(?)
-    `).run(Number(result.lastInsertRowid), normalizedEmail);
-    return getCustomerAccountById(Number(result.lastInsertRowid));
+    `).run(Number(result.lastInsertRowid), normalizedEmail)));
+    return (await (getCustomerAccountById(Number(result.lastInsertRowid))));
   } catch (error) {
     if (error.message?.includes("UNIQUE constraint failed: customer_accounts.email")) {
       const duplicateError = new Error("An account with this email already exists. Please sign in.");
@@ -133,11 +128,11 @@ export async function createCustomerAccount({ name, email, password, phone = "" 
   }
 }
 
-export function getCustomerAccountById(id) {
-  const account = db.prepare(`
+export async function getCustomerAccountById(id) {
+  const account = (await (db.prepare(`
     SELECT id, name, email, phone, date_of_birth, avatar_file_name, created_at, last_login_at
     FROM customer_accounts WHERE id = ?
-  `).get(id);
+  `).get(id)));
   return account ? publicAccount(account) : null;
 }
 
@@ -148,23 +143,23 @@ export async function authenticateCustomerAccount(email, password) {
   } catch (error) {
     return null;
   }
-  const account = db.prepare(`
+  const account = (await (db.prepare(`
     SELECT id, name, email, phone, password_hash, created_at, last_login_at
     FROM customer_accounts WHERE email = ?
-  `).get(normalizedEmail);
+  `).get(normalizedEmail)));
   if (!account || typeof password !== "string" || password.length > 128) return null;
 
-  if (!await verifyPassword(password, account.password_hash)) return null;
+  if (!await (await (verifyPassword(password, account.password_hash)))) return null;
 
-  db.prepare("UPDATE customer_accounts SET last_login_at = datetime('now') WHERE id = ?").run(account.id);
-  return getCustomerAccountById(account.id);
+  (await (db.prepare("UPDATE customer_accounts SET last_login_at = datetime('now') WHERE id = ?").run(account.id)));
+  return (await (getCustomerAccountById(account.id)));
 }
 
 export async function updateCustomerProfile(customerId, { name, email, phone, dateOfBirth, currentPassword }) {
   const normalizedName = typeof name === "string" ? name.trim() : "";
   const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
-  const current = db.prepare("SELECT email, date_of_birth, password_hash FROM customer_accounts WHERE id = ?")
-    .get(customerId);
+  const current = (await (db.prepare("SELECT email, date_of_birth, password_hash FROM customer_accounts WHERE id = ?")
+    .get(customerId)));
   if (!current) throw invalidAccount("Customer account not found.");
   const normalizedEmail = normalizeEmail(email ?? current.email);
   const normalizedDateOfBirth = normalizeDateOfBirth(dateOfBirth ?? current.date_of_birth);
@@ -175,22 +170,22 @@ export async function updateCustomerProfile(customerId, { name, email, phone, da
     throw invalidAccount("Enter a valid phone number.");
   }
   if (normalizedEmail !== current.email.toLowerCase() &&
-      (typeof currentPassword !== "string" || !await verifyPassword(currentPassword, current.password_hash))) {
+      (typeof currentPassword !== "string" || !await (await (verifyPassword(currentPassword, current.password_hash))))) {
     throw invalidAccount("Confirm your current password before changing your email address.");
   }
   try {
-    withTransaction(() => {
-      db.prepare(`
+    (await (withTransaction(async () => {
+      (await (db.prepare(`
         UPDATE customer_accounts
         SET name = ?, email = ?, phone = ?, date_of_birth = ?, updated_at = datetime('now')
         WHERE id = ?
-      `).run(normalizedName, normalizedEmail, normalizedPhone, normalizedDateOfBirth, customerId);
-      db.prepare(`
+      `).run(normalizedName, normalizedEmail, normalizedPhone, normalizedDateOfBirth, customerId)));
+      (await (db.prepare(`
         UPDATE orders
         SET customer_name = ?, customer_email = ?, customer_phone = ?, updated_at = datetime('now')
         WHERE customer_id = ?
-      `).run(normalizedName, normalizedEmail, normalizedPhone, customerId);
-    });
+      `).run(normalizedName, normalizedEmail, normalizedPhone, customerId)));
+    })));
   } catch (error) {
     if (error.message?.includes("UNIQUE constraint failed: customer_accounts.email")) {
       const duplicateError = new Error("An account with this email already exists.");
@@ -199,7 +194,7 @@ export async function updateCustomerProfile(customerId, { name, email, phone, da
     }
     throw error;
   }
-  return getCustomerAccountById(customerId);
+  return (await (getCustomerAccountById(customerId)));
 }
 
 export async function updateCustomerAvatar(customerId, file) {
@@ -208,52 +203,45 @@ export async function updateCustomerAvatar(customerId, file) {
   }
   const extension = avatarExtension(file.buffer);
   if (!extension) throw invalidAccount("Upload a valid JPEG, PNG, or WebP image.");
-  const account = db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId);
+  const account = (await (db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId)));
   if (!account) throw invalidAccount("Customer account not found.");
 
   const fileName = `${randomUUID()}${extension}`;
-  const directory = customerAvatarDirectory();
-  const destination = join(directory, fileName);
-  await mkdir(directory, { recursive: true });
-  await writeFile(destination, file.buffer, { flag: "wx" });
+  const contentType = extension === ".jpg" ? "image/jpeg" : extension === ".png" ? "image/png" : "image/webp";
+  await saveCustomerAvatar(fileName, file.buffer, contentType);
   try {
-    db.prepare("UPDATE customer_accounts SET avatar_file_name = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(fileName, customerId);
+    (await (db.prepare("UPDATE customer_accounts SET avatar_file_name = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(fileName, customerId)));
   } catch (error) {
-    await unlink(destination).catch((cleanupError) => {
+    await removeCustomerAvatar(fileName).catch((cleanupError) => {
       console.error("Could not clean up an unused customer profile photo.", cleanupError);
     });
     throw error;
   }
-  await removeManagedAvatar(account.avatar_file_name);
-  return getCustomerAccountById(customerId);
+  await (await (removeManagedAvatar(account.avatar_file_name)));
+  return (await (getCustomerAccountById(customerId)));
 }
 
 export async function deleteCustomerAvatar(customerId) {
-  const account = db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId);
+  const account = (await (db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId)));
   if (!account) throw invalidAccount("Customer account not found.");
-  db.prepare("UPDATE customer_accounts SET avatar_file_name = '', updated_at = datetime('now') WHERE id = ?")
-    .run(customerId);
-  await removeManagedAvatar(account.avatar_file_name);
-  return getCustomerAccountById(customerId);
+  (await (db.prepare("UPDATE customer_accounts SET avatar_file_name = '', updated_at = datetime('now') WHERE id = ?")
+    .run(customerId)));
+  await (await (removeManagedAvatar(account.avatar_file_name)));
+  return (await (getCustomerAccountById(customerId)));
 }
 
 export async function readCustomerAvatar(customerId) {
-  const account = db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId);
+  const account = (await (db.prepare("SELECT avatar_file_name FROM customer_accounts WHERE id = ?").get(customerId)));
   if (!account?.avatar_file_name || !/^([a-f0-9-]{36})\.(jpg|png|webp)$/i.test(account.avatar_file_name)) {
     const error = new Error("Profile photo not found.");
     error.code = "NOT_FOUND";
     throw error;
   }
   try {
-    const buffer = await readFile(join(customerAvatarDirectory(), account.avatar_file_name));
-    const extension = extname(account.avatar_file_name).toLowerCase();
-    return {
-      buffer,
-      contentType: extension === ".jpg" ? "image/jpeg" : extension === ".png" ? "image/png" : "image/webp",
-    };
+    return await readCustomerAvatarFile(account.avatar_file_name);
   } catch (error) {
-    if (error.code === "ENOENT") {
+    if (error.code === "ENOENT" || error.code === "NOT_FOUND") {
       const missing = new Error("Profile photo not found.");
       missing.code = "NOT_FOUND";
       throw missing;
@@ -267,15 +255,15 @@ export async function changeCustomerPassword(customerId, currentPassword, newPas
       newPassword.length < 8 || newPassword.length > 128) {
     throw invalidAccount("New password must be between 8 and 128 characters.");
   }
-  const account = db.prepare("SELECT password_hash FROM customer_accounts WHERE id = ?").get(customerId);
-  if (!account || !await verifyPassword(currentPassword, account.password_hash)) {
+  const account = (await (db.prepare("SELECT password_hash FROM customer_accounts WHERE id = ?").get(customerId)));
+  if (!account || !await (await (verifyPassword(currentPassword, account.password_hash)))) {
     const error = new Error("Current password is incorrect.");
     error.code = "INVALID_CURRENT_PASSWORD";
     throw error;
   }
-  db.prepare(`
+  (await (db.prepare(`
     UPDATE customer_accounts
     SET password_hash = ?, updated_at = datetime('now')
     WHERE id = ?
-  `).run(await hashPassword(newPassword), customerId);
+  `).run(await (await (hashPassword(newPassword))), customerId)));
 }
