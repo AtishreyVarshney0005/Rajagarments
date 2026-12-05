@@ -1,0 +1,1939 @@
+.account-page {
+  display: grid;
+  min-height: 65vh;
+  place-items: center;
+  padding: 48px 18px 72px;
+  background: #faf8f6;
+}
+
+.account-card {
+  width: min(100%, 450px);
+  padding: clamp(26px, 6vw, 46px);
+  border: 1px solid #eee6e4;
+  background: #fff;
+  box-shadow: 0 18px 52px rgba(40, 30, 32, .07);
+}
+
+.account-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f7f1e9;
+  color: #806344;
+}
+
+.account-eyebrow {
+  color: #806344;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .16em;
+}
+
+.account-card h1 {
+  margin: 10px 0;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(29px, 6vw, 38px);
+  font-weight: 500;
+}
+
+.account-card > p {
+  margin: 0;
+  color: #746c68;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.account-form {
+  display: grid;
+  gap: 17px;
+  margin-top: 26px;
+}
+
+.account-form label {
+  display: grid;
+  gap: 7px;
+  color: #3e3835;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #ddd6d1;
+  border-radius: 2px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.account-form input:focus {
+  border-color: #806344;
+  outline: 2px solid rgba(128, 99, 68, .15);
+}
+
+.account-form label small {
+  color: #746c68;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.account-error {
+  margin: 0 !important;
+  color: #a52c2c !important;
+  font-size: 13px !important;
+}
+
+.account-submit {
+  display: inline-flex;
+  width: 100%;
+  min-height: 47px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 3px;
+  border: 1px solid #26201d;
+  background: #26201d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-submit:hover:not(:disabled) {
+  background: #493b32;
+}
+
+.account-submit:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.account-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin: 20px 0 0 !important;
+  color: #746c68;
+  font-size: 12px !important;
+}
+
+.account-switch button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6c4d2e;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.account-details {
+  display: grid;
+  gap: 14px;
+  margin: 24px 0;
+  padding: 18px 0;
+  border-top: 1px solid #eee6e4;
+  border-bottom: 1px solid #eee6e4;
+}
+
+.account-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.account-details dt {
+  color: #746c68;
+}
+
+.account-details dd {
+  margin: 0;
+  color: #302925;
+  font-weight: 600;
+  text-align: right;
+}
+
+.account-profile .account-email {
+  overflow-wrap: anywhere;
+}
+
+.app:has(.account-dashboard) {
+  min-height: 100vh;
+  overflow: visible;
+}
+
+.app:has(.account-dashboard) .header {
+  border-bottom-color: #9e7a3d;
+  background: #11100d;
+  color: #f7f3e8;
+}
+
+.app:has(.account-dashboard) .header .nav-trigger,
+.app:has(.account-dashboard) .header .icon-btn {
+  color: #f7f3e8;
+}
+
+.app:has(.account-dashboard) .header .icon-btn:hover {
+  background: rgba(197, 161, 94, .16);
+  color: #dfc17d;
+}
+
+.app:has(.account-dashboard) .header .nav-trigger:hover {
+  color: #dfc17d;
+}
+
+.app:has(.account-dashboard) .header .header-actions .badge {
+  background: #c5a15e;
+  color: #17130b;
+}
+
+.app:has(.account-dashboard) .header .main-nav {
+  background: #11100d;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown {
+  border-color: #9e7a3d;
+  background: #1b1914;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown-title,
+.app:has(.account-dashboard) .header .nav-dropdown button {
+  color: #f0eadc;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown button {
+  border-bottom-color: #393226;
+  background: transparent;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown button:hover {
+  color: #dfc17d;
+}
+
+.account-dashboard {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  min-height: calc(100vh - 76px);
+  min-height: calc(100dvh - 76px);
+  padding: 0 0 48px;
+  background: #f6f6f4;
+  color: #171715;
+  scroll-margin-top: 76px;
+}
+
+.app:has(.account-dashboard) main.account-dashboard {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.account-dashboard-heading,
+.account-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.account-dashboard-heading {
+  margin-bottom: 26px;
+}
+
+.account-dashboard-heading h1 {
+  margin: 8px 0;
+  font: 500 clamp(30px, 5vw, 44px) "Playfair Display", Georgia, serif;
+}
+
+.account-dashboard-heading p,
+.account-panel-heading p {
+  margin: 0;
+  color: #746c68;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.account-logout,
+.account-secondary,
+.account-danger {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid #ddd6d1;
+  background: #fff;
+  color: #493b32;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account-danger {
+  border-color: #e8cccc;
+  color: #a52c2c;
+}
+
+.account-logout:disabled,
+.account-secondary:disabled,
+.account-danger:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.account-dashboard-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.account-tabs,
+.account-panel {
+  border: 1px solid #eee6e4;
+  background: #fff;
+  box-shadow: 0 10px 32px rgba(40, 30, 32, .04);
+}
+
+.account-tabs {
+  display: grid;
+  padding: 8px;
+}
+
+.account-tabs button {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: #675f5a;
+  text-align: left;
+  font-size: 12px;
+}
+
+.account-tabs button.active {
+  background: #f7f1e9;
+  color: #674a2e;
+  font-weight: 700;
+}
+
+.account-tabs button b {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #a52c2c;
+  color: #fff;
+  font-size: 10px;
+}
+
+.account-panel {
+  min-height: 390px;
+  padding: clamp(18px, 3vw, 32px);
+}
+
+.account-panel-heading {
+  margin-bottom: 22px;
+}
+
+.account-panel-heading h2 {
+  margin: 0 0 6px;
+  font: 500 25px "Playfair Display", Georgia, serif;
+}
+
+.account-details-form {
+  max-width: 520px;
+  margin-top: 20px;
+}
+
+.account-form textarea,
+.account-inline-form textarea {
+  min-height: 110px;
+  padding: 11px 12px;
+  border: 1px solid #ddd6d1;
+  border-radius: 2px;
+  font: inherit;
+  resize: vertical;
+}
+
+.account-security-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 34px;
+  padding: 17px;
+  border: 1px solid #eee6e4;
+  color: #806344;
+}
+
+.account-security-card h3,
+.account-security-card p {
+  margin: 0 0 5px;
+}
+
+.account-security-card h3 {
+  color: #302925;
+  font-size: 14px;
+}
+
+.account-security-card p,
+.account-muted,
+.checkout-small {
+  color: #746c68;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.account-order-list,
+.account-address-list {
+  display: grid;
+  gap: 12px;
+}
+
+.account-order-card,
+.account-address-card,
+.account-request-card,
+.account-notification {
+  padding: 16px;
+  border: 1px solid #eee6e4;
+  background: #fff;
+}
+
+.account-order-card header,
+.account-order-card footer,
+.account-address-card,
+.account-request-card > div,
+.account-notification {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.account-order-card header span,
+.account-notification > div {
+  display: grid;
+  gap: 5px;
+}
+
+.account-order-card header small,
+.account-notification small,
+.account-request-card small {
+  color: #746c68;
+  font-size: 11px;
+}
+
+.account-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  background: #f7f1e9;
+  color: #674a2e;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.account-order-lines {
+  margin: 14px 0;
+  padding: 10px 0;
+  border-top: 1px solid #f0e9e5;
+  border-bottom: 1px solid #f0e9e5;
+}
+
+.account-order-lines p,
+.account-request-card p,
+.account-notification p {
+  margin: 5px 0 0;
+  color: #5e5651;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.account-order-card footer {
+  align-items: center;
+  color: #4a423d;
+  font-size: 12px;
+}
+
+.account-order-card footer > div,
+.account-row-actions,
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-address-card p {
+  margin: 8px 0 0;
+  color: #746c68;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.account-row-actions button,
+.account-product-remove-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: #674a2e;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.account-form-title {
+  margin: 28px 0 0;
+  font-size: 14px;
+}
+
+.account-address-form,
+.account-support-form {
+  max-width: 720px;
+}
+
+.account-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.account-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.account-checkbox input {
+  width: 16px;
+  min-height: 16px;
+}
+
+.account-actions .account-submit {
+  width: auto;
+  min-width: 160px;
+  padding: 0 18px;
+}
+
+.account-product-list {
+  display: grid;
+  gap: 8px;
+}
+
+.account-product-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 9px;
+  border: 1px solid #eee6e4;
+  background: #fff;
+  color: #302925;
+  text-align: left;
+}
+
+.account-product-row img {
+  width: 58px;
+  height: 66px;
+  object-fit: cover;
+  background: #f7f1e9;
+}
+
+.account-product-row > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+}
+
+.account-product-row small {
+  color: #746c68;
+  font-size: 11px;
+}
+
+.account-product-remove-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 12px;
+}
+
+.account-table-wrap {
+  overflow-x: auto;
+}
+
+.account-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.account-table th,
+.account-table td {
+  padding: 12px 9px;
+  border-bottom: 1px solid #eee6e4;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.account-table th {
+  color: #746c68;
+  font-size: 10px;
+  letter-spacing: .08em;
+}
+
+.account-request-card {
+  margin-top: 10px;
+}
+
+.account-request-card > div {
+  align-items: center;
+}
+
+.account-inline-form {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(120px, .7fr) minmax(160px, 2fr) auto;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #eee6e4;
+  font-size: 12px;
+}
+
+.account-inline-form input,
+.account-inline-form select {
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid #ddd6d1;
+  background: #fff;
+}
+
+.account-inline-form textarea {
+  grid-column: 1 / -1;
+}
+
+.account-coupon {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  padding: 16px;
+  border: 1px dashed #c5aa8b;
+  color: #806344;
+}
+
+.account-coupon div {
+  flex: 1;
+}
+
+.account-coupon strong {
+  color: #302925;
+  letter-spacing: .08em;
+}
+
+.account-coupon p {
+  margin: 5px 0;
+  color: #5e5651;
+  font-size: 12px;
+}
+
+.account-coupon small {
+  color: #746c68;
+  font-size: 11px;
+}
+
+.account-coupon button,
+.account-notification button {
+  padding: 8px 11px;
+  border: 1px solid #ddd6d1;
+  background: #fff;
+  color: #674a2e;
+  font-size: 11px;
+}
+
+.account-notification {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.account-notification.unread {
+  border-left: 3px solid #806344;
+  background: #fffdfa;
+}
+
+.account-empty,
+.account-loading {
+  padding: 20px 0;
+  color: #746c68;
+  font-size: 13px;
+}
+
+.account-notice {
+  padding: 11px 14px;
+  background: #edf6ed;
+  color: #245c2a;
+  font-size: 13px;
+}
+
+.account-feedback {
+  padding: 11px 14px;
+  background: #fff0ef;
+}
+
+.account-dashboard-layout {
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 18px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  align-items: stretch;
+}
+
+.account-tabs,
+.account-panel {
+  min-width: 0;
+  align-self: stretch;
+}
+
+.account-tabs {
+  gap: 3px;
+  padding: 10px;
+  border-color: #e7e5df;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .06);
+}
+
+.account-sidebar-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 2px 8px;
+  padding: 12px 8px 18px;
+  border-bottom: 1px solid #e7e5df;
+}
+
+.account-sidebar-avatar {
+  display: grid;
+  width: 45px;
+  height: 45px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #c5a15e;
+  border-radius: 50%;
+  background: #211d14;
+  color: #dfc17d;
+}
+
+.account-sidebar-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-sidebar-profile > span:last-child {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.account-sidebar-profile strong {
+  overflow: hidden;
+  color: #171715;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-sidebar-profile small {
+  color: #9c7a3d;
+  font-size: 9px;
+  letter-spacing: .14em;
+}
+
+.account-tabs button,
+.account-tabs .account-sidebar-logout {
+  min-height: 43px;
+  border-left: 2px solid transparent;
+  color: #4a4640;
+  font-size: 12px;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+
+.account-tabs button:hover,
+.account-tabs .account-sidebar-logout:hover {
+  background: #f7f6f3;
+  color: #806344;
+}
+
+.account-tabs button.active {
+  border-left-color: #d5b56d;
+  background: #fff;
+  color: #806344;
+}
+
+.account-tab-chevron {
+  display: none;
+  margin-left: auto;
+}
+
+.account-tabs button.active .account-tab-chevron {
+  display: block;
+}
+
+.account-tabs button b {
+  background: #c5a15e;
+  color: #17130b;
+}
+
+.account-tabs .account-sidebar-logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid #e7e5df;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-tabs .account-sidebar-logout:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.account-panel {
+  border-color: #e7e5df;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .035);
+}
+
+.account-profile-title {
+  margin-bottom: 18px;
+}
+
+.account-panel-kicker {
+  display: block;
+  margin-bottom: 7px;
+  color: #9c7a3d;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .16em;
+}
+
+.account-panel-heading h2 {
+  color: #171715;
+}
+
+.account-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 24px;
+  padding: 18px;
+  border: 1px solid #e8e5de;
+  background: #fbfaf7;
+}
+
+.account-profile-photo {
+  position: relative;
+  display: grid;
+  width: 94px;
+  height: 94px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: visible;
+  border: 2px solid #c5a15e;
+  border-radius: 50%;
+  background: #eeece5;
+  color: #9c7a3d;
+}
+
+.account-profile-photo > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.account-photo-edit {
+  position: absolute;
+  right: -3px;
+  bottom: 1px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 2px solid #fbfaf7;
+  border-radius: 50%;
+  background: #c5a15e;
+  color: #111110;
+  cursor: pointer;
+}
+
+.account-photo-edit:focus-visible,
+.account-photo-button:focus-visible {
+  outline: 2px solid #806334;
+  outline-offset: 3px;
+}
+
+.account-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.account-profile-photo-info {
+  display: grid;
+  gap: 6px;
+}
+
+.account-profile-photo-info > strong {
+  color: #171715;
+  font-size: 16px;
+}
+
+.account-profile-photo-info > span,
+.account-profile-photo-info > small {
+  color: #77746d;
+  font-size: 11px;
+}
+
+.account-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 3px 0;
+}
+
+.account-photo-button,
+.account-photo-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #806334;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.account-photo-remove {
+  color: #87645e;
+}
+
+.account-photo-upload {
+  color: #171715;
+}
+
+.account-photo-button:disabled,
+.account-photo-remove:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.account-profile-form,
+.account-password-form {
+  max-width: none;
+  margin-top: 0;
+}
+
+.account-profile-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px 20px;
+}
+
+.account-profile-form label,
+.account-password-form label {
+  color: #373630;
+}
+
+.account-profile-form input,
+.account-password-form input {
+  min-height: 46px;
+  border-color: #dedbd4;
+  border-radius: 0;
+  background: #fff;
+  color: #181816;
+}
+
+.account-profile-form input:focus,
+.account-password-form input:focus {
+  border-color: #b08c4b;
+  outline: 2px solid rgba(197, 161, 94, .18);
+}
+
+.account-email-confirm {
+  max-width: 420px;
+  margin-top: 19px;
+}
+
+.account-email-confirm > span {
+  color: #807d75;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.account-submit {
+  min-height: 45px;
+  border-color: #171715;
+  border-radius: 0;
+  background: #171715;
+  color: #e1c68e;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.account-submit:hover:not(:disabled) {
+  background: #302d26;
+  color: #f3dbac;
+}
+
+.account-save-profile {
+  width: auto;
+  min-width: 170px;
+  margin-top: 20px;
+  padding: 0 22px;
+}
+
+.account-security-card.account-password-heading {
+  margin-top: 31px;
+  border-color: #e8e5de;
+  background: #fbfaf7;
+  color: #9c7a3d;
+}
+
+.account-password-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.account-password-form .account-submit {
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: auto;
+  min-width: 190px;
+  padding: 0 20px;
+}
+
+.account-details {
+  margin-bottom: 0;
+  border-color: #e8e5de;
+}
+
+.account-status {
+  background: #f5eedf;
+  color: #806334;
+}
+
+.account-secondary {
+  border-color: #d9d4c8;
+  border-radius: 0;
+  color: #6f5425;
+}
+
+.account-secondary:hover:not(:disabled) {
+  border-color: #c5a15e;
+  background: #fbfaf7;
+}
+
+.account-notification.unread {
+  border-left-color: #c5a15e;
+}
+
+.account-notice {
+  background: #f0f3ed;
+  color: #345239;
+}
+
+.checkout-page {
+  max-width: 1180px;
+  min-height: 65vh;
+  margin: 0 auto;
+  padding: 32px 18px 56px;
+}
+
+.checkout-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 24px 0;
+  color: #806344;
+}
+
+.checkout-heading p {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: .16em;
+}
+
+.checkout-heading h1 {
+  margin: 7px 0;
+  color: #302925;
+  font: 500 clamp(30px, 5vw, 42px) "Playfair Display", Georgia, serif;
+}
+
+.checkout-heading span {
+  color: #746c68;
+  font-size: 13px;
+}
+
+.checkout-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.checkout-card {
+  padding: clamp(18px, 3vw, 30px);
+  border: 1px solid #eee6e4;
+  background: #fff;
+  box-shadow: 0 10px 32px rgba(40, 30, 32, .04);
+}
+
+.checkout-card h1 {
+  margin-top: 0;
+}
+
+.checkout-card h2 {
+  margin: 0 0 14px;
+  font: 500 22px "Playfair Display", Georgia, serif;
+}
+
+.checkout-addresses {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 24px;
+}
+
+.checkout-address {
+  display: flex;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #eee6e4;
+  cursor: pointer;
+}
+
+.checkout-address span {
+  display: grid;
+  gap: 5px;
+}
+
+.checkout-address small,
+.checkout-coupon-note {
+  color: #746c68;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.checkout-no-address {
+  margin-bottom: 24px;
+}
+
+.checkout-coupon {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 20px;
+  font-size: 12px;
+}
+
+.checkout-coupon input {
+  min-height: 42px;
+  padding: 10px;
+  border: 1px solid #ddd6d1;
+  text-transform: uppercase;
+}
+
+.checkout-summary-item,
+.checkout-summary-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid #eee6e4;
+  color: #4a423d;
+  font-size: 12px;
+}
+
+.checkout-summary-total {
+  margin-top: 8px;
+  color: #302925;
+  font-weight: 700;
+}
+
+.checkout-error {
+  margin: 12px 0;
+}
+
+.checkout-small {
+  margin-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .account-dashboard-layout,
+  .checkout-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .account-sidebar-profile {
+    display: none;
+  }
+
+  .account-tabs {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    scrollbar-width: thin;
+  }
+
+  .account-tabs button {
+    flex: 0 0 auto;
+  }
+
+  .account-tab-chevron {
+    display: none !important;
+  }
+
+  .account-tabs .account-sidebar-logout {
+    flex: 0 0 auto;
+    margin: 0 0 0 4px;
+    border-top: 0;
+    border-left: 1px solid rgba(255, 255, 255, .16);
+  }
+
+  .account-inline-form {
+    grid-template-columns: 1fr;
+  }
+
+  .account-inline-form textarea {
+    grid-column: auto;
+  }
+
+  .account-order-card footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.app:has(.account-page) .header {
+  border-bottom-color: #333;
+  background: #0a0a0a;
+  color: #fff;
+}
+
+.app:has(.account-page) .header .brand-lockup,
+.app:has(.account-page) .header .menu-toggle,
+.app:has(.account-page) .header .nav-trigger,
+.app:has(.account-page) .header .icon-btn {
+  color: #fff;
+}
+
+.app:has(.account-page) .header .brand-logo {
+  filter: grayscale(1) invert(1);
+}
+
+.app:has(.account-page) .header .menu-toggle:hover,
+.app:has(.account-page) .header .nav-trigger:hover,
+.app:has(.account-page) .header .icon-btn:hover {
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-page) .header .main-nav,
+.app:has(.account-page) .header .main-nav.open,
+.app:has(.account-page) .header .nav-dropdown {
+  border-color: #333;
+  background: #0a0a0a;
+}
+
+.app:has(.account-page) .header .nav-dropdown-title,
+.app:has(.account-page) .header .nav-dropdown button,
+.app:has(.account-page) .header .nav-dropdown button:hover {
+  border-bottom-color: #333;
+  color: #fff;
+}
+
+.app:has(.account-page) .header .nav-dropdown button:hover {
+  background: #333;
+}
+
+.app:has(.account-page) .header .header-actions .badge {
+  background: #f5f5f5;
+  color: #0a0a0a;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) {
+  min-height: calc(100vh - 66px);
+  min-height: calc(100dvh - 66px);
+  background: #f5f5f5;
+  color: #333;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-card {
+  border-color: #f5f5f5;
+  background: #fff;
+  box-shadow: 0 18px 52px rgba(0, 0, 0, .08);
+  color: #333;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-icon {
+  background: #f5f5f5;
+  color: #333;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-eyebrow,
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-switch button {
+  color: #333;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-card h1 {
+  color: #0a0a0a;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-card > p,
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-form label {
+  color: #333;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-form input {
+  border-color: #f5f5f5;
+  background: #fff;
+  color: #0a0a0a;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-form input:focus {
+  border-color: #333;
+  outline: 2px solid rgba(51, 51, 51, .12);
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-submit {
+  border-color: #0a0a0a;
+  background: #0a0a0a;
+  color: #fff;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-submit:hover:not(:disabled) {
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-page) .account-page:not(.account-dashboard) .account-error {
+  background: #f5f5f5;
+  color: #333 !important;
+}
+
+@media (max-width: 480px) {
+  .account-dashboard-heading,
+  .account-address-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .account-profile-card {
+    align-items: flex-start;
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .account-profile-photo {
+    width: 72px;
+    height: 72px;
+  }
+
+  .account-profile-fields,
+  .account-password-form {
+    grid-template-columns: 1fr;
+  }
+
+  .account-password-form .account-submit {
+    grid-column: auto;
+    width: 100%;
+  }
+
+  .account-save-profile {
+    width: 100%;
+  }
+
+  .account-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.app:has(.account-dashboard) .header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  border-bottom-color: #333;
+  background: #0a0a0a;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .header .brand-lockup,
+.app:has(.account-dashboard) .header .menu-toggle,
+.app:has(.account-dashboard) .header .nav-trigger,
+.app:has(.account-dashboard) .header .icon-btn {
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .header .brand-logo {
+  filter: grayscale(1) invert(1);
+}
+
+.app:has(.account-dashboard) .header .menu-toggle:hover,
+.app:has(.account-dashboard) .header .nav-trigger:hover,
+.app:has(.account-dashboard) .header .icon-btn:hover {
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .header .main-nav,
+.app:has(.account-dashboard) .header .main-nav.open {
+  background: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown {
+  border-color: #333;
+  background: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown-title,
+.app:has(.account-dashboard) .header .nav-dropdown button,
+.app:has(.account-dashboard) .header .nav-dropdown button:hover {
+  border-bottom-color: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .header .nav-dropdown button:hover {
+  background: #333;
+}
+
+.app:has(.account-dashboard) .header .header-actions .badge {
+  background: #f5f5f5;
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-dashboard {
+  min-height: calc(100vh - 66px);
+  min-height: calc(100dvh - 66px);
+  padding: 0;
+  background: #fff;
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-dashboard-layout {
+  grid-template-columns: minmax(230px, 280px) minmax(0, 1fr);
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  min-height: calc(100vh - 66px);
+  min-height: calc(100dvh - 66px);
+  margin: 0;
+  align-items: stretch;
+}
+
+.app:has(.account-dashboard) .account-tabs {
+  min-width: 0;
+  padding: 22px 14px;
+  align-content: start;
+  border: 0;
+  background: #0a0a0a;
+  box-shadow: none;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-sidebar-profile {
+  border-bottom-color: #333;
+}
+
+.app:has(.account-dashboard) .account-sidebar-avatar {
+  border-color: #f5f5f5;
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-sidebar-avatar img,
+.app:has(.account-dashboard) .account-profile-photo > img {
+  filter: grayscale(1);
+}
+
+.app:has(.account-dashboard) .account-sidebar-profile strong,
+.app:has(.account-dashboard) .account-sidebar-profile small {
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-tabs button,
+.app:has(.account-dashboard) .account-tabs .account-sidebar-logout {
+  border-left-color: transparent;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-tabs button:hover,
+.app:has(.account-dashboard) .account-tabs .account-sidebar-logout:hover {
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-tabs button.active {
+  border-left-color: #fff;
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-tabs button b {
+  background: #f5f5f5;
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-tabs .account-sidebar-logout {
+  border-top-color: #333;
+}
+
+.app:has(.account-dashboard) .account-panel {
+  min-width: 0;
+  min-height: calc(100vh - 66px);
+  min-height: calc(100dvh - 66px);
+  padding: clamp(24px, 4vw, 64px);
+  align-self: stretch;
+  border: 0;
+  background: #fff;
+  box-shadow: none;
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-panel-heading h2,
+.app:has(.account-dashboard) .account-profile-photo-info > strong,
+.app:has(.account-dashboard) .account-security-card h3,
+.app:has(.account-dashboard) .account-coupon strong {
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-panel-heading p,
+.app:has(.account-dashboard) .account-profile-photo-info > span,
+.app:has(.account-dashboard) .account-profile-photo-info > small,
+.app:has(.account-dashboard) .account-email-confirm > span,
+.app:has(.account-dashboard) .account-muted,
+.app:has(.account-dashboard) .account-empty,
+.app:has(.account-dashboard) .account-loading {
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-panel-kicker,
+.app:has(.account-dashboard) .account-photo-button,
+.app:has(.account-dashboard) .account-photo-remove,
+.app:has(.account-dashboard) .account-row-actions button,
+.app:has(.account-dashboard) .account-product-remove-list button,
+.app:has(.account-dashboard) .account-coupon,
+.app:has(.account-dashboard) .account-coupon button,
+.app:has(.account-dashboard) .account-notification button {
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-profile-card,
+.app:has(.account-dashboard) .account-security-card,
+.app:has(.account-dashboard) .account-order-card,
+.app:has(.account-dashboard) .account-address-card,
+.app:has(.account-dashboard) .account-request-card,
+.app:has(.account-dashboard) .account-notification,
+.app:has(.account-dashboard) .account-inline-form,
+.app:has(.account-dashboard) .account-product-row,
+.app:has(.account-dashboard) .account-coupon,
+.app:has(.account-dashboard) .account-details {
+  border-color: #f5f5f5;
+  background: #fff;
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-profile-card {
+  background: #f5f5f5;
+}
+
+.app:has(.account-dashboard) .account-profile-photo {
+  border-color: #333;
+  background: #f5f5f5;
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-photo-edit {
+  border-color: #fff;
+  background: #0a0a0a;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-photo-edit:hover,
+.app:has(.account-dashboard) .account-photo-button:hover,
+.app:has(.account-dashboard) .account-photo-remove:hover {
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-photo-edit:hover {
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-photo-edit:focus-visible,
+.app:has(.account-dashboard) .account-photo-button:focus-visible {
+  outline-color: #333;
+}
+
+.app:has(.account-dashboard) .account-form label {
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-form input,
+.app:has(.account-dashboard) .account-form select,
+.app:has(.account-dashboard) .account-form textarea,
+.app:has(.account-dashboard) .account-inline-form input,
+.app:has(.account-dashboard) .account-inline-form select {
+  border-color: #f5f5f5;
+  background: #fff;
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-form input:focus,
+.app:has(.account-dashboard) .account-form select:focus,
+.app:has(.account-dashboard) .account-form textarea:focus,
+.app:has(.account-dashboard) .account-inline-form input:focus,
+.app:has(.account-dashboard) .account-inline-form select:focus {
+  border-color: #333;
+  outline: 2px solid rgba(51, 51, 51, .12);
+}
+
+.app:has(.account-dashboard) .account-checkbox input {
+  accent-color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-submit {
+  border-color: #0a0a0a;
+  background: #0a0a0a;
+  color: #fff;
+  transition: background .18s ease, transform .18s ease;
+}
+
+.app:has(.account-dashboard) .account-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-secondary,
+.app:has(.account-dashboard) .account-danger,
+.app:has(.account-dashboard) .account-coupon button,
+.app:has(.account-dashboard) .account-notification button {
+  border-color: #333;
+  background: #fff;
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-secondary:hover:not(:disabled),
+.app:has(.account-dashboard) .account-danger:hover:not(:disabled),
+.app:has(.account-dashboard) .account-coupon button:hover,
+.app:has(.account-dashboard) .account-notification button:hover {
+  border-color: #333;
+  background: #333;
+  color: #fff;
+}
+
+.app:has(.account-dashboard) .account-status,
+.app:has(.account-dashboard) .account-notice,
+.app:has(.account-dashboard) .account-feedback {
+  border-color: #f5f5f5;
+  background: #f5f5f5;
+  color: #333 !important;
+}
+
+.app:has(.account-dashboard) .account-notification.unread {
+  border-left-color: #333;
+  background: #f5f5f5;
+}
+
+.app:has(.account-dashboard) .account-order-lines {
+  border-color: #f5f5f5;
+}
+
+.app:has(.account-dashboard) .account-order-lines p,
+.app:has(.account-dashboard) .account-request-card p,
+.app:has(.account-dashboard) .account-notification p,
+.app:has(.account-dashboard) .account-address-card p,
+.app:has(.account-dashboard) .account-security-card p,
+.app:has(.account-dashboard) .account-order-card footer,
+.app:has(.account-dashboard) .account-details dt,
+.app:has(.account-dashboard) .account-details dd,
+.app:has(.account-dashboard) .account-form label small,
+.app:has(.account-dashboard) .account-form-title,
+.app:has(.account-dashboard) .account-coupon p,
+.app:has(.account-dashboard) .account-coupon small,
+.app:has(.account-dashboard) .account-order-card header small,
+.app:has(.account-dashboard) .account-notification small,
+.app:has(.account-dashboard) .account-request-card small,
+.app:has(.account-dashboard) .account-product-row small {
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-table th,
+.app:has(.account-dashboard) .account-table td {
+  border-bottom-color: #f5f5f5;
+  color: #333;
+}
+
+.app:has(.account-dashboard) .account-product-row img {
+  background: #f5f5f5;
+}
+
+.app:has(.account-dashboard) .account-product-row:hover {
+  border-color: #333;
+  background: #f5f5f5;
+}
+
+.app:has(.account-dashboard) .account-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 0 28px;
+}
+
+.app:has(.account-dashboard) .account-summary-card {
+  display: flex;
+  min-width: 0;
+  min-height: 96px;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #f5f5f5;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
+  color: #333;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+
+.app:has(.account-dashboard) .account-summary-card:hover {
+  transform: translateY(-2px);
+  border-color: #333;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .1);
+}
+
+.app:has(.account-dashboard) .account-summary-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  background: #f5f5f5;
+  color: #0a0a0a;
+}
+
+.app:has(.account-dashboard) .account-summary-copy {
+  display: grid;
+  gap: 5px;
+}
+
+.app:has(.account-dashboard) .account-summary-copy small {
+  color: #333;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.app:has(.account-dashboard) .account-summary-copy strong {
+  color: #0a0a0a;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.app:has(.account-dashboard) .account-error {
+  color: #333 !important;
+}
+
+@media (max-width: 760px) {
+  .app:has(.account-dashboard) .account-dashboard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .app:has(.account-dashboard) .account-tabs {
+    min-height: 0;
+    padding: 10px;
+    border-bottom: 1px solid #333;
+  }
+
+  .app:has(.account-dashboard) .account-panel {
+    min-height: calc(100vh - 120px);
+    min-height: calc(100dvh - 120px);
+    padding: clamp(20px, 5vw, 36px);
+  }
+}
+
+@media (max-width: 560px) {
+  .app:has(.account-dashboard) .account-summary-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .app:has(.account-dashboard) .account-summary-card {
+    min-height: 74px;
+    padding: 12px;
+  }
+}
+
+@media (min-width: 761px) {
+  .app:has(.account-dashboard) .account-dashboard-layout {
+    height: calc(100vh - 66px);
+    height: calc(100dvh - 66px);
+    min-height: 0;
+  }
+
+  .app:has(.account-dashboard) .account-tabs,
+  .app:has(.account-dashboard) .account-panel {
+    height: calc(100vh - 66px);
+    height: calc(100dvh - 66px);
+    min-height: 0;
+    max-height: calc(100vh - 66px);
+    max-height: calc(100dvh - 66px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-behavior: smooth;
+    scrollbar-color: #333 #f5f5f5;
+    scrollbar-gutter: stable;
+  }
+
+  .app:has(.account-dashboard) .account-tabs::-webkit-scrollbar,
+  .app:has(.account-dashboard) .account-panel::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .app:has(.account-dashboard) .account-tabs::-webkit-scrollbar-track,
+  .app:has(.account-dashboard) .account-panel::-webkit-scrollbar-track {
+    background: #f5f5f5;
+  }
+
+  .app:has(.account-dashboard) .account-tabs::-webkit-scrollbar-thumb,
+  .app:has(.account-dashboard) .account-panel::-webkit-scrollbar-thumb {
+    border: 2px solid #f5f5f5;
+    background: #333;
+  }
+}
+
+.app:has(.account-page) .account-card {
+  border-color: #e5e5e5;
+  border-radius: 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .08);
+}
+
+.app:has(.account-page) .account-icon {
+  border-radius: 14px;
+}
+
+.app:has(.account-page) .account-form input,
+.app:has(.account-dashboard) .account-form textarea,
+.app:has(.account-dashboard) .account-form select,
+.app:has(.account-dashboard) .account-inline-form input,
+.app:has(.account-dashboard) .account-inline-form select,
+.app:has(.account-dashboard) .account-inline-form textarea {
+  border-color: #e5e5e5;
+  border-radius: 8px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.app:has(.account-page) .account-form input:focus,
+.app:has(.account-dashboard) .account-form textarea:focus,
+.app:has(.account-dashboard) .account-form select:focus,
+.app:has(.account-dashboard) .account-inline-form input:focus,
+.app:has(.account-dashboard) .account-inline-form select:focus,
+.app:has(.account-dashboard) .account-inline-form textarea:focus {
+  border-color: #333;
+  box-shadow: 0 0 0 3px rgba(51, 51, 51, .08);
+}
+
+.app:has(.account-page) .account-submit,
+.app:has(.account-dashboard) .account-secondary,
+.app:has(.account-dashboard) .account-danger,
+.app:has(.account-dashboard) .account-coupon button,
+.app:has(.account-dashboard) .account-notification button {
+  border-radius: 8px;
+}
+
+.app:has(.account-page) .account-switch button {
+  text-underline-offset: 3px;
+}
+
+.app:has(.account-page) .account-switch button:hover {
+  text-decoration: underline;
+}
+
+.app:has(.account-dashboard) .account-profile-card {
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .04);
+}
+
+.app:has(.account-dashboard) .account-summary-card {
+  border-color: #e5e5e5;
+  border-radius: 14px;
+}
+
+.app:has(.account-dashboard) .account-summary-icon {
+  border-radius: 12px;
+}
+
+.app:has(.account-dashboard) .account-security-card,
+.app:has(.account-dashboard) .account-order-card,
+.app:has(.account-dashboard) .account-address-card,
+.app:has(.account-dashboard) .account-request-card,
+.app:has(.account-dashboard) .account-notification,
+.app:has(.account-dashboard) .account-inline-form,
+.app:has(.account-dashboard) .account-product-row,
+.app:has(.account-dashboard) .account-coupon {
+  border-radius: 12px;
+}
+
+.app:has(.account-dashboard) .account-security-card,
+.app:has(.account-dashboard) .account-order-card,
+.app:has(.account-dashboard) .account-address-card,
+.app:has(.account-dashboard) .account-request-card,
+.app:has(.account-dashboard) .account-notification,
+.app:has(.account-dashboard) .account-inline-form,
+.app:has(.account-dashboard) .account-product-row,
+.app:has(.account-dashboard) .account-coupon {
+  border-color: #e5e5e5;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .035);
+}
+
+.app:has(.account-dashboard) .account-coupon {
+  border-style: solid;
+}
+
+.app:has(.account-dashboard) .account-status {
+  border-radius: 999px;
+}
+
+.app:has(.account-dashboard) .account-photo-edit {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .16);
+}
+
+.app:has(.account-dashboard) .account-summary-card:focus-visible {
+  outline-color: #333;
+}

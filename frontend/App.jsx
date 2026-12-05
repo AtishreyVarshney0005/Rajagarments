@@ -1,0 +1,368 @@
+import { useEffect, useState } from "react";
+import "./App.css";
+import Footer from "./components/Footer.jsx";
+import Header from "./components/Header.jsx";
+import CartPage from "./pages/CartPage.jsx";
+import HomePage from "./pages/HomePage.jsx";
+import ListingPage from "./pages/ListingPage.jsx";
+import ProductPage from "./pages/ProductPage.jsx";
+import WishlistPage from "./pages/WishlistPage.jsx";
+import AccountPage from "./pages/AccountPage.jsx";
+import CheckoutPage from "./pages/CheckoutPage.jsx";
+import { SHIRTS } from "./data.js";
+import AdminPage from "./pages/AdminPage.jsx";
+import { DEFAULT_CAROUSEL_SLIDES } from "./homeCarousel.js";
+import {
+  getStorefrontCatalog,
+  getStorefrontCarousel,
+  getCurrentCustomer,
+  getCustomerAccountData,
+  loginCustomer,
+  logoutCustomer,
+  addRecentlyViewedProduct,
+  saveCustomerWishlist,
+  saveAdminCarousel,
+  saveAdminProducts,
+  signupCustomer,
+} from "./adminApi.js";
+
+const LOCAL_PRODUCTS_BY_ID = new Map(SHIRTS.map((product) => [product.id, product]));
+const LOCAL_CAROUSEL_BY_ID = new Map(DEFAULT_CAROUSEL_SLIDES.map((slide) => [slide.id, slide]));
+
+function getLocalWishlist() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem("raja-wishlist") || "[]");
+    return Array.isArray(saved) ? saved.map(Number).filter(Number.isSafeInteger) : [];
+  } catch (error) {
+    console.error("Could not read the local wishlist.", error);
+    return [];
+  }
+}
+
+function resolveBundledProductImages(products) {
+  return products.map((product) => {
+    const localProduct = LOCAL_PRODUCTS_BY_ID.get(product.id);
+    const image = product.image?.startsWith("/src/assets/")
+      ? localProduct?.image || product.image
+      : product.image;
+    const images = Object.fromEntries(Object.entries(product.images || {}).map(([angle, source]) => [
+      angle,
+      source?.startsWith("/src/assets/")
+        ? localProduct?.images?.[angle] || image
+        : source,
+    ]));
+    return { ...product, image, ...(Object.keys(images).length ? { images } : {}) };
+  });
+}
+
+function resolveBundledCarouselImages(slides) {
+  return slides.map((slide) => {
+    if (!slide.image?.startsWith("/src/assets/")) return slide;
+    return { ...slide, image: LOCAL_CAROUSEL_BY_ID.get(slide.id)?.image || slide.image };
+  });
+}
+
+function getPage(path) {
+  if (path === "/admin") return "admin";
+  if (path === "/cart") return "cart";
+  if (path === "/wishlist") return "wishlist";
+  if (path === "/account") return "account";
+  if (path === "/checkout") return "checkout";
+  if (path.startsWith("/products/")) return "product";
+  if (path === "/products") return "products";
+  return "home";
+}
+
+export default function App() {
+  const [path, setPath] = useState(
+    `${window.location.pathname}${window.location.search}`,
+  );
+  const [cart, setCart] = useState([]);
+  const [wishlist, setWishlist] = useState(getLocalWishlist);
+  const [products, setProducts] = useState(SHIRTS);
+  const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
+  const [customer, setCustomer] = useState(null);
+  const [appError, setAppError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getStorefrontCatalog(), getStorefrontCarousel()])
+      .then(([catalog, slides]) => {
+        if (!active) return;
+        if (Array.isArray(catalog.products) && catalog.products.length) {
+          const resolvedProducts = resolveBundledProductImages(catalog.products);
+          setProducts(resolvedProducts);
+          const availableIds = new Set(resolvedProducts.map((product) => product.id));
+          setWishlist((current) => current.filter((id) => availableIds.has(id)));
+        }
+        if (Array.isArray(slides) && slides.length) {
+          setCarouselSlides(resolveBundledCarouselImages(slides));
+        }
+      })
+      .catch((error) => console.error("Could not load storefront data from the backend.", error));
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getCurrentCustomer()
+      .then(async ({ customer: currentCustomer }) => {
+        if (!active || !currentCustomer) return;
+        const account = await getCustomerAccountData();
+        if (!active) return;
+        const savedIds = getLocalWishlist();
+        const availableIds = new Set(products.map((product) => product.id));
+        const ids = [...new Set([
+          ...account.wishlist.map((product) => product.id),
+          ...savedIds.filter((id) => availableIds.has(id)),
+        ])];
+        if (ids.length !== account.wishlist.length) await saveCustomerWishlist(ids);
+        if (!active) return;
+        setWishlist(ids);
+        setCustomer(account.customer);
+      })
+      .catch((error) => console.error("Could not load the customer account.", error));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("raja-wishlist", JSON.stringify(wishlist));
+    } catch (error) {
+      console.error("Could not save the local wishlist.", error);
+    }
+  }, [wishlist]);
+
+  useEffect(() => {
+    const handlePopState = () =>
+      setPath(`${window.location.pathname}${window.location.search}`);
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const navigate = (nextPath) => {
+    if (nextPath === path) return;
+    window.history.pushState({}, "", nextPath);
+    setPath(`${window.location.pathname}${window.location.search}`);
+    window.scrollTo(0, 0);
+  };
+  const saveProducts = async (nextProducts) => {
+    const savedProducts = await saveAdminProducts(nextProducts);
+    const resolvedProducts = resolveBundledProductImages(savedProducts);
+    setProducts(resolvedProducts);
+    return resolvedProducts;
+  };
+  const saveCarousel = async (nextSlides) => {
+    if (nextSlides.length < 1 || nextSlides.length > 8) {
+      throw new Error("The homepage carousel must contain between 1 and 8 images.");
+    }
+    const savedSlides = await saveAdminCarousel(nextSlides);
+    const resolvedSlides = resolveBundledCarouselImages(savedSlides);
+    setCarouselSlides(resolvedSlides);
+    return resolvedSlides;
+  };
+
+  const pathname = path.split("?")[0];
+  const searchParams = new URLSearchParams(path.split("?")[1] || "");
+  const searchQuery = searchParams.get("q") || "";
+  const showAllProducts = searchParams.get("all") === "1";
+  const selectedCategory = searchParams.get("category") || "";
+  const initialSort = searchParams.get("sort") || "";
+  const page = getPage(pathname);
+  const productId = Number(pathname.split("/").pop());
+  const product = products.find((shirt) => shirt.id === productId) || products[0];
+  const wishlistItems = products.filter((shirt) => wishlist.includes(shirt.id));
+
+  const addToCart = (item) => {
+    setCart((items) => [...items, { ...item, lineId: `${item.id}-${Date.now()}` }]);
+  };
+
+  const buyNow = (item) => {
+    addToCart(item);
+    navigate("/cart");
+  };
+
+  const toggleWishlist = async (itemOrId) => {
+    const itemId = typeof itemOrId === "number" ? itemOrId : itemOrId.id;
+    const next = wishlist.includes(itemId)
+      ? wishlist.filter((id) => id !== itemId)
+      : [...wishlist, itemId];
+    if (customer) {
+      try {
+        await saveCustomerWishlist(next);
+      } catch (error) {
+        setAppError(error.message || "Could not save your wishlist.");
+        return;
+      }
+    }
+    setAppError("");
+    setWishlist(next);
+  };
+
+  const updateCartQuantity = (lineId, quantity) => {
+    setCart((items) =>
+      items.map((item) =>
+        item.lineId === lineId
+          ? { ...item, quantity: Math.max(1, Math.min(10, quantity)) }
+          : item,
+      ),
+    );
+  };
+  const signInCustomer = async (credentials) => {
+    const result = await loginCustomer(credentials);
+    setCustomer(result.customer);
+    try {
+      const account = await getCustomerAccountData();
+      const localIds = getLocalWishlist();
+      const availableIds = new Set(products.map((product) => product.id));
+      const remoteIds = account.wishlist.map((product) => product.id);
+      const ids = [...new Set([...remoteIds, ...localIds.filter((id) => availableIds.has(id))])];
+      if (ids.length !== remoteIds.length) await saveCustomerWishlist(ids);
+      setWishlist(ids);
+      setCustomer(account.customer || result.customer);
+    } catch (error) {
+      setAppError(`Signed in, but account data could not be synchronized: ${error.message}`);
+    }
+    if (new URLSearchParams(window.location.search).get("next") === "/checkout") navigate("/checkout");
+  };
+  const createCustomer = async (details) => {
+    const result = await signupCustomer(details);
+    setCustomer(result.customer);
+    try {
+      const account = await getCustomerAccountData();
+      const localIds = getLocalWishlist();
+      const availableIds = new Set(products.map((product) => product.id));
+      const remoteIds = account.wishlist.map((product) => product.id);
+      const ids = [...new Set([...remoteIds, ...localIds.filter((id) => availableIds.has(id))])];
+      if (ids.length !== remoteIds.length) await saveCustomerWishlist(ids);
+      setWishlist(ids);
+      setCustomer(account.customer || result.customer);
+    } catch (error) {
+      setAppError(`Account created, but wishlist sync failed: ${error.message}`);
+    }
+    if (new URLSearchParams(window.location.search).get("next") === "/checkout") navigate("/checkout");
+  };
+  const signOutCustomer = async () => {
+    await logoutCustomer();
+    window.localStorage.removeItem("raja-wishlist");
+    setWishlist([]);
+    setCustomer(null);
+  };
+
+  useEffect(() => {
+    if (page === "product" && customer && Number.isSafeInteger(productId)) {
+      addRecentlyViewedProduct(productId)
+        .catch((error) => console.error("Could not save recently viewed product.", error));
+    }
+  }, [customer?.id, page, productId]);
+
+  if (page === "admin") {
+    return (
+      <AdminPage
+        products={products}
+        onProductsChange={saveProducts}
+        carouselSlides={carouselSlides}
+        onCarouselSlidesChange={saveCarousel}
+        onProductsLoaded={(loadedProducts) => setProducts(resolveBundledProductImages(loadedProducts))}
+        onCarouselLoaded={(loadedSlides) => setCarouselSlides(resolveBundledCarouselImages(loadedSlides))}
+        go={navigate}
+      />
+    );
+  }
+
+  return (
+    <div className="app">
+      <Header
+        go={navigate}
+        customer={customer}
+        onLogout={signOutCustomer}
+        products={products}
+        cartCount={cart.reduce((count, item) => count + (item.quantity || 1), 0)}
+        wishCount={wishlist.length}
+      />
+      {appError && <p className="app-account-error" role="alert">{appError}<button type="button" onClick={() => setAppError("")} aria-label="Dismiss error">×</button></p>}
+      {page === "home" && (
+        <HomePage
+          go={navigate}
+          products={products}
+          addToCart={addToCart}
+          toggleWishlist={toggleWishlist}
+          wishlist={wishlist}
+          carouselSlides={carouselSlides}
+        />
+      )}
+      {page === "products" && (
+        <ListingPage
+          key={`${searchQuery}-${selectedCategory}-${showAllProducts}-${initialSort}`}
+          go={navigate}
+          catalogProducts={products}
+          addToCart={addToCart}
+          toggleWishlist={toggleWishlist}
+          wishlist={wishlist}
+          initialQuery={searchQuery}
+          initialCategory={selectedCategory}
+          initialSort={initialSort}
+        />
+      )}
+      {page === "product" && (
+        <ProductPage
+          key={product.id}
+          item={product}
+          products={products}
+          go={navigate}
+          addToCart={addToCart}
+          buyNow={buyNow}
+          isWishlisted={wishlist.includes(product.id)}
+          toggleWishlist={() => toggleWishlist(product)}
+          customer={customer}
+        />
+      )}
+      {page === "cart" && (
+        <CartPage
+          items={cart}
+          go={navigate}
+          updateQuantity={updateCartQuantity}
+          removeItem={(lineId) =>
+            setCart((items) => items.filter((item) => item.lineId !== lineId))
+          }
+          onCheckout={() => navigate(customer ? "/checkout" : "/account?next=/checkout")}
+        />
+      )}
+      {page === "checkout" && (
+        <CheckoutPage
+          items={cart}
+          customer={customer}
+          go={navigate}
+          onComplete={() => {
+            setCart([]);
+            navigate("/account");
+          }}
+        />
+      )}
+      {page === "wishlist" && (
+        <WishlistPage
+          items={wishlistItems}
+          go={navigate}
+          removeItem={toggleWishlist}
+        />
+      )}
+      {page === "account" && (
+        <AccountPage
+          customer={customer}
+          onLogin={signInCustomer}
+          onSignup={createCustomer}
+          onLogout={signOutCustomer}
+          onCustomerChange={setCustomer}
+          onWishlistChange={setWishlist}
+          go={navigate}
+        />
+      )}
+      <Footer go={navigate} />
+    </div>
+  );
+}
