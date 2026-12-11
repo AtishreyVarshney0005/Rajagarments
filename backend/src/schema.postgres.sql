@@ -61,9 +61,11 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping_address_json TEXT NOT NULL DEFAULT '{}',
   gateway_order_id TEXT UNIQUE,
   gateway_payment_id TEXT UNIQUE,
+  expected_delivery_date TEXT,
   created_at TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
   updated_at TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS expected_delivery_date TEXT;
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_payment_idx ON orders(payment_status);
 CREATE INDEX IF NOT EXISTS orders_customer_idx ON orders(customer_id, created_at DESC);
@@ -211,5 +213,11 @@ CREATE TABLE IF NOT EXISTS carousel_slides (
   alt TEXT NOT NULL,
   metadata_json TEXT NOT NULL DEFAULT '{}',
   created_at TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+  updated_at TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+);
+
+CREATE TABLE IF NOT EXISTS storefront_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
   updated_at TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );

@@ -97,6 +97,7 @@ if (isPostgres) {
   ensureColumn("orders", "shipping_address_json", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn("orders", "gateway_order_id", "TEXT");
   ensureColumn("orders", "gateway_payment_id", "TEXT");
+  ensureColumn("orders", "expected_delivery_date", "TEXT");
   ensureColumn("order_items", "size", "TEXT NOT NULL DEFAULT ''");
   ensureColumn("order_items", "color", "TEXT NOT NULL DEFAULT ''");
   sqlite.exec("CREATE INDEX IF NOT EXISTS orders_customer_idx ON orders(customer_id, created_at DESC)");

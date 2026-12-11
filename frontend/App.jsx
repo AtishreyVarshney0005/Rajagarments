@@ -9,12 +9,14 @@ import ProductPage from "./pages/ProductPage.jsx";
 import WishlistPage from "./pages/WishlistPage.jsx";
 import AccountPage from "./pages/AccountPage.jsx";
 import CheckoutPage from "./pages/CheckoutPage.jsx";
+import OrderSuccessPage from "./pages/OrderSuccessPage.jsx";
 import { SHIRTS } from "./data.js";
 import AdminPage from "./pages/AdminPage.jsx";
 import { DEFAULT_CAROUSEL_SLIDES } from "./homeCarousel.js";
 import {
   getStorefrontCatalog,
   getStorefrontCarousel,
+  getStorefrontAiHangerMedia,
   getCurrentCustomer,
   getCustomerAccountData,
   loginCustomer,
@@ -25,6 +27,7 @@ import {
   saveAdminProducts,
   signupCustomer,
 } from "./adminApi.js";
+import "./Motion.css";
 
 const LOCAL_PRODUCTS_BY_ID = new Map(SHIRTS.map((product) => [product.id, product]));
 const LOCAL_CAROUSEL_BY_ID = new Map(DEFAULT_CAROUSEL_SLIDES.map((slide) => [slide.id, slide]));
@@ -65,6 +68,7 @@ function resolveBundledCarouselImages(slides) {
 function getPage(path) {
   if (path === "/admin") return "admin";
   if (path === "/cart") return "cart";
+  if (path === "/order-success") return "order-success";
   if (path === "/wishlist") return "wishlist";
   if (path === "/account") return "account";
   if (path === "/checkout") return "checkout";
@@ -81,6 +85,7 @@ export default function App() {
   const [wishlist, setWishlist] = useState(getLocalWishlist);
   const [products, setProducts] = useState(SHIRTS);
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
+  const [aiHangerMedia, setAiHangerMedia] = useState(null);
   const [customer, setCustomer] = useState(null);
   const [appError, setAppError] = useState("");
 
@@ -100,6 +105,11 @@ export default function App() {
         }
       })
       .catch((error) => console.error("Could not load storefront data from the backend.", error));
+    getStorefrontAiHangerMedia()
+      .then(({ media }) => {
+        if (active) setAiHangerMedia(media || null);
+      })
+      .catch((error) => console.error("Could not load AI hanger media from the backend.", error));
 
     return () => {
       active = false;
@@ -172,6 +182,8 @@ export default function App() {
   const searchQuery = searchParams.get("q") || "";
   const showAllProducts = searchParams.get("all") === "1";
   const selectedCategory = searchParams.get("category") || "";
+  const selectedDiscount = searchParams.get("off") || "";
+  const completedOrderNumber = searchParams.get("order") || "";
   const initialSort = searchParams.get("sort") || "";
   const page = getPage(pathname);
   const productId = Number(pathname.split("/").pop());
@@ -261,6 +273,58 @@ export default function App() {
     }
   }, [customer?.id, page, productId]);
 
+  useEffect(() => {
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window)
+    ) return undefined;
+
+    const selector = [
+      ".app main > *",
+      ".app main [class*='-grid'] > *",
+      ".app .account-order-list > .account-order-card",
+      ".admin-shell .admin-content > *",
+      ".admin-shell .admin-content [class*='-grid'] > *",
+    ].join(", ");
+    const staggeredParentSelector = "[class*='-grid'], .account-order-list";
+    const observedTargets = new WeakSet();
+    const revealObserver = new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        entry.target.classList.add("scroll-reveal");
+        if (!entry.isIntersecting) return;
+        requestAnimationFrame(() => entry.target.classList.add("is-visible"));
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.01, rootMargin: "0px 0px -32px 0px" });
+    const observeContent = (node) => {
+      if (!(node instanceof Element)) return;
+      const targets = [];
+      if (node.matches(selector)) targets.push(node);
+      targets.push(...node.querySelectorAll(selector));
+      targets.forEach((target) => {
+        if (observedTargets.has(target)) return;
+        observedTargets.add(target);
+        const parent = target.parentElement;
+        if (parent && parent.matches(staggeredParentSelector)) {
+          const index = Array.prototype.indexOf.call(parent.children, target);
+          target.style.setProperty("--scroll-reveal-delay", `${Math.min(index * 60, 300)}ms`);
+        }
+        revealObserver.observe(target);
+      });
+    };
+    const contentObserver = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => mutation.addedNodes.forEach(observeContent));
+    });
+
+    observeContent(document.documentElement);
+    contentObserver.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      contentObserver.disconnect();
+      revealObserver.disconnect();
+    };
+  }, []);
+
   if (page === "admin") {
     return (
       <AdminPage
@@ -270,6 +334,8 @@ export default function App() {
         onCarouselSlidesChange={saveCarousel}
         onProductsLoaded={(loadedProducts) => setProducts(resolveBundledProductImages(loadedProducts))}
         onCarouselLoaded={(loadedSlides) => setCarouselSlides(resolveBundledCarouselImages(loadedSlides))}
+        aiHangerMedia={aiHangerMedia}
+        onAiHangerMediaChange={setAiHangerMedia}
         go={navigate}
       />
     );
@@ -298,7 +364,7 @@ export default function App() {
       )}
       {page === "products" && (
         <ListingPage
-          key={`${searchQuery}-${selectedCategory}-${showAllProducts}-${initialSort}`}
+          key={`${searchQuery}-${selectedCategory}-${selectedDiscount}-${showAllProducts}-${initialSort}`}
           go={navigate}
           catalogProducts={products}
           addToCart={addToCart}
@@ -306,6 +372,7 @@ export default function App() {
           wishlist={wishlist}
           initialQuery={searchQuery}
           initialCategory={selectedCategory}
+          initialDiscount={selectedDiscount}
           initialSort={initialSort}
         />
       )}
@@ -324,7 +391,12 @@ export default function App() {
       )}
       {page === "cart" && (
         <CartPage
-          items={cart}
+          items={cart.map((item) => {
+            const currentProduct = products.find((product) => product.id === item.id);
+            return currentProduct
+              ? { ...item, stock: currentProduct.stock, stockStatus: currentProduct.stockStatus }
+              : item;
+          })}
           go={navigate}
           updateQuantity={updateCartQuantity}
           removeItem={(lineId) =>
@@ -338,11 +410,14 @@ export default function App() {
           items={cart}
           customer={customer}
           go={navigate}
-          onComplete={() => {
+          onComplete={(orderNumber) => {
             setCart([]);
-            navigate("/account");
+            navigate(`/order-success?order=${encodeURIComponent(orderNumber)}`);
           }}
         />
+      )}
+      {page === "order-success" && (
+        <OrderSuccessPage orderNumber={completedOrderNumber} go={navigate} />
       )}
       {page === "wishlist" && (
         <WishlistPage

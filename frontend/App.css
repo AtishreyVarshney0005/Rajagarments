@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Roboto:wght@300;400;500;600;700&display=swap");
 
 :root {
   --navy: #000000;
@@ -11,7 +11,7 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; background: #fff; font-family: "DM Sans", system-ui, sans-serif; color: var(--ink); }
+body { margin: 0; background: #fff; font-family: "Roboto", system-ui, sans-serif; color: var(--ink); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
@@ -673,7 +673,7 @@ main { width: 100%; max-width: 1440px; margin: 0 auto; padding: 18px clamp(18px,
   --muted: #77746f;
   --red: #a43e36;
 }
-body { font-family: "DM Sans", Arial, sans-serif; color: var(--ink); }
+body { font-family: "Roboto", Arial, sans-serif; color: var(--ink); }
 .announcement { background: #171717; color: #fff; font-size: 10px; letter-spacing: .12em; }
 .header { padding-top: 15px; padding-bottom: 15px; border-bottom-color: #efeeeb; }
 .brand-lockup { gap: 12px; }

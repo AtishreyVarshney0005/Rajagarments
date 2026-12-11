@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleAlert,
   Images,
+  ImagePlus,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
@@ -27,6 +28,7 @@ import {
 import logo from "../assets/logo.jpeg";
 import { COLORS, inr } from "../data.js";
 import CarouselManager from "./CarouselManager.jsx";
+import AdminHangerMediaManager from "./AdminHangerMediaManager.jsx";
 import AdminLogin from "./AdminLogin.jsx";
 import {
   CategoriesManager,
@@ -51,6 +53,8 @@ import {
   getAdminCustomerRequests,
   getAdminCustomerReviews,
   getAdminSupportTickets,
+  uploadAdminProductImage,
+  uploadAdminProductMedia,
   saveAdminOrders,
   saveAdminCoupon,
   saveAdminCustomerRequest,
@@ -60,10 +64,206 @@ import {
 import "./AdminPage.css";
 
 const departments = ["Men", "Women", "Kids", "New Born", "Accessories"];
+const MAX_PRODUCT_IMAGES = 7;
+const PRODUCT_IMAGE_SLOTS = ["front", "left", "right", "back", "detail1", "detail2", "detail3"];
+const EXTRA_PRODUCT_COLORS = [
+  { name: "Black", hex: "#171717" },
+  { name: "Charcoal", hex: "#424242" },
+  { name: "Silver", hex: "#a7a9ac" },
+  { name: "Cream", hex: "#f5f0df" },
+  { name: "Ivory", hex: "#fffff0" },
+  { name: "Off White", hex: "#f5f5f0" },
+  { name: "Beige", hex: "#d8c3a5" },
+  { name: "Tan", hex: "#bd8b5b" },
+  { name: "Khaki", hex: "#c3b091" },
+  { name: "Brown", hex: "#704b35" },
+  { name: "Chocolate", hex: "#4b2e24" },
+  { name: "Rust", hex: "#b7410e" },
+  { name: "Red", hex: "#c62828" },
+  { name: "Burgundy", hex: "#6d1f3a" },
+  { name: "Wine", hex: "#722f37" },
+  { name: "Pink", hex: "#e88ca5" },
+  { name: "Rose", hex: "#c46a7b" },
+  { name: "Magenta", hex: "#c2185b" },
+  { name: "Fuchsia", hex: "#d000a8" },
+  { name: "Peach", hex: "#f2ad91" },
+  { name: "Orange", hex: "#e97824" },
+  { name: "Mustard", hex: "#c59b22" },
+  { name: "Yellow", hex: "#f2d13d" },
+  { name: "Lavender", hex: "#b7a0d8" },
+  { name: "Purple", hex: "#7044a0" },
+  { name: "Violet", hex: "#8f00ff" },
+  { name: "Indigo", hex: "#3f51b5" },
+  { name: "Sky Blue", hex: "#77bde0" },
+  { name: "Cyan", hex: "#00bcd4" },
+  { name: "Aqua", hex: "#42d4c2" },
+  { name: "Teal", hex: "#258f8b" },
+  { name: "Turquoise", hex: "#40e0d0" },
+  { name: "Green", hex: "#388e3c" },
+  { name: "Emerald", hex: "#2e8b57" },
+  { name: "Sage", hex: "#9caf88" },
+  { name: "Mint", hex: "#8bc9aa" },
+  { name: "Lime", hex: "#a5c83b" },
+  { name: "Forest Green", hex: "#285b3c" },
+  { name: "Coral", hex: "#f27669" },
+  { name: "Gold", hex: "#c5a044" },
+  { name: "Rose Gold", hex: "#b76e79" },
+];
+
+function getProductImages(product) {
+  const images = Object.entries(product?.images || {})
+    .filter(([, src]) => typeof src === "string" && src);
+  if (product?.image && !images.some(([, src]) => src === product.image)) {
+    images.unshift(["front", product.image]);
+  }
+  return images.slice(0, MAX_PRODUCT_IMAGES).map(([slot, src], index) => ({
+    id: `${slot}-${index}`,
+    src,
+    file: null,
+  }));
+}
+
+function isGifFile(file) {
+  return file.type === "image/gif" || /\.gif$/i.test(file.name);
+}
+
+function isAnimatedMedia(media) {
+  return (media.file && isGifFile(media.file)) || /\.(gif|webp)(?:[?#]|$)/i.test(media.src);
+}
 
 function ProductDialog({ product, categories, onClose, onSave }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [productImages, setProductImages] = useState(() => getProductImages(product));
+  const [productVideo, setProductVideo] = useState(() => product?.video
+    ? { id: "video-existing", src: product.video, file: null }
+    : null);
+  const colorOptions = [
+    ...COLORS,
+    ...EXTRA_PRODUCT_COLORS,
+    ...(product?.availableColors || []),
+    ...(product?.color ? [product.color] : []),
+  ].filter((color, index, colors) => (
+    color?.name && color?.hex
+    && colors.findIndex((option) => option?.name?.toLowerCase() === color.name.toLowerCase()) === index
+  ));
+  const legacyColorOptions = [
+    ...COLORS,
+    ...(product?.color?.name && !COLORS.some((color) => color.name === product.color.name) ? [product.color] : []),
+  ];
+  const [customColors, setCustomColors] = useState([]);
+  const [customColorName, setCustomColorName] = useState("");
+  const [customColorHex, setCustomColorHex] = useState("#333333");
+  const [customColorError, setCustomColorError] = useState("");
+  const [availableColors, setAvailableColors] = useState(() => (
+    product?.availableColors?.length
+      ? product.availableColors
+      : product
+        ? legacyColorOptions
+        : [COLORS[0]]
+  ));
+  const selectableColors = [...colorOptions, ...customColors];
+  const imageObjectUrls = useRef(new Set());
+
+  const addCustomColor = () => {
+    const name = customColorName.trim();
+    if (!name) {
+      setCustomColorError("Enter a colour name.");
+      return;
+    }
+
+    const existing = selectableColors.find((color) => color.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setAvailableColors((current) => current.some((color) => color.name.toLowerCase() === existing.name.toLowerCase())
+        ? current
+        : [...current, existing]);
+      setCustomColorName("");
+      setCustomColorError("");
+      return;
+    }
+
+    const color = { name, hex: customColorHex };
+    setCustomColors((current) => [...current, color]);
+    setAvailableColors((current) => [...current, color]);
+    setCustomColorName("");
+    setCustomColorError("");
+  };
+
+  useEffect(() => {
+    return () => {
+      imageObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      imageObjectUrls.current.clear();
+    };
+  }, []);
+
+  const selectImages = (event) => {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+
+    const remaining = Math.max(0, MAX_PRODUCT_IMAGES - productImages.length);
+    const errors = [];
+    const validFiles = files.filter((file) => {
+      if (file.size > 8 * 1024 * 1024) {
+        errors.push(`${file.name} is larger than 8 MB.`);
+        return false;
+      }
+      if (!isGifFile(file) && !["image/avif", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        errors.push(`${file.name} is not a supported image format.`);
+        return false;
+      }
+      return true;
+    });
+    if (validFiles.length > remaining) {
+      errors.push(`You can add up to ${MAX_PRODUCT_IMAGES} product images.`);
+    }
+
+    const additions = validFiles.slice(0, remaining).map((file) => {
+      const src = URL.createObjectURL(file);
+      imageObjectUrls.current.add(src);
+      return { id: src, src, file };
+    });
+    if (additions.length) {
+      setProductImages((current) => [...current, ...additions]);
+    }
+    setFormError(errors.join(" "));
+    event.target.value = "";
+  };
+
+  const removeProductImage = (imageId) => {
+    const removed = productImages.find(({ id }) => id === imageId);
+    if (removed?.file) {
+      URL.revokeObjectURL(removed.src);
+      imageObjectUrls.current.delete(removed.src);
+    }
+    setProductImages((current) => current.filter(({ id }) => id !== imageId));
+    setFormError("");
+  };
+
+  const selectVideo = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const gif = isGifFile(file);
+    const maxBytes = gif ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setFormError(`${file.name} is larger than ${maxBytes / 1024 / 1024} MB.`);
+    } else if (!gif && !["video/mp4", "video/webm"].includes(file.type) && !/\.(mp4|webm)$/i.test(file.name)) {
+      setFormError(`${file.name} is not a supported GIF, MP4, or WebM animation.`);
+    } else {
+      const src = URL.createObjectURL(file);
+      imageObjectUrls.current.add(src);
+      setProductVideo({ id: src, src, file });
+      setFormError("");
+    }
+    event.target.value = "";
+  };
+
+  const removeVideo = () => {
+    if (productVideo?.file) {
+      URL.revokeObjectURL(productVideo.src);
+      imageObjectUrls.current.delete(productVideo.src);
+    }
+    setProductVideo(null);
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -73,9 +273,17 @@ function ProductDialog({ product, categories, onClose, onSave }) {
     const price = Number(form.get("price"));
     const mrp = Number(form.get("mrp")) || price;
     const stockValue = String(form.get("stock") || "").trim();
+    const sizes = [...new Set(String(form.get("sizes") || "")
+      .split(",")
+      .map((size) => size.trim())
+      .filter(Boolean))];
 
     if (!name || !category || !Number.isFinite(price) || price <= 0) {
       setFormError("Add a product name, category, and valid price to continue.");
+      return;
+    }
+    if (!availableColors.length || !sizes.length) {
+      setFormError("Choose at least one colour and enter at least one available size.");
       return;
     }
     if (mrp < price) {
@@ -87,31 +295,39 @@ function ProductDialog({ product, categories, onClose, onSave }) {
       return;
     }
 
-    const image = String(form.get("image") || "").trim();
-    const images = { ...product?.images };
-    if (image) images.front = image;
-    else delete images.front;
-    const nextProduct = {
-      ...product,
-      name,
-      type: category,
-      category,
-      price,
-      mrp,
-      stock: stockValue ? Number(stockValue) : undefined,
-      image: image || undefined,
-      images: Object.keys(images).length ? images : undefined,
-      color: product?.color || COLORS[0],
-      sizes: product?.sizes || ["S", "M", "L", "XL"],
-      rating: product?.rating || 0,
-      reviews: product?.reviews || 0,
-      popularity: product?.popularity || 0,
-      description: product?.description || "",
-      stockStatus: product?.stockStatus || ["In Stock", "Ready to Ship"],
-    };
-
     setSaving(true);
     try {
+      const images = {};
+      for (const [index, selectedImage] of productImages.entries()) {
+        images[PRODUCT_IMAGE_SLOTS[index]] = selectedImage.file
+          ? (await uploadAdminProductImage(selectedImage.file)).image
+          : selectedImage.src;
+      }
+      const video = productVideo?.file
+        ? (await uploadAdminProductMedia(productVideo.file)).media
+        : productVideo?.src || undefined;
+      const image = Object.values(images)[0] || "";
+      const primaryColor = availableColors.find((color) => color.name === product?.color?.name) || availableColors[0];
+      const nextProduct = {
+        ...product,
+        name,
+        type: category,
+        category,
+        price,
+        mrp,
+        stock: stockValue ? Number(stockValue) : undefined,
+        image: image || undefined,
+        images: Object.keys(images).length ? images : undefined,
+        video,
+        color: primaryColor,
+        availableColors,
+        sizes,
+        rating: product?.rating || 0,
+        reviews: product?.reviews || 0,
+        popularity: product?.popularity || 0,
+        description: product?.description || "",
+        stockStatus: product?.stockStatus || ["In Stock", "Ready to Ship"],
+      };
       await onSave(nextProduct);
       onClose();
     } catch (error) {
@@ -125,7 +341,7 @@ function ProductDialog({ product, categories, onClose, onSave }) {
     <div
       className="admin-modal-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
       <section
@@ -172,10 +388,125 @@ function ProductDialog({ product, categories, onClose, onSave }) {
               <input name="mrp" type="number" min="1" step="1" defaultValue={product?.mrp || ""} />
             </label>
           </div>
+          <div className="admin-variant-field">
+            <span>Available colours</span>
+            <div className="admin-color-options" role="group" aria-label="Available product colours">
+              {selectableColors.map((color) => {
+                const selected = availableColors.some((availableColor) => availableColor.name === color.name);
+                return (
+                  <label className={`admin-color-option${selected ? " is-selected" : ""}`} key={color.name}>
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => setAvailableColors((current) => selected
+                        ? current.filter((availableColor) => availableColor.name !== color.name)
+                        : [...current, color])}
+                      disabled={saving}
+                    />
+                    <span className="admin-color-swatch" style={{ backgroundColor: color.hex }} aria-hidden="true" />
+                    <span>{color.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="admin-custom-color">
+              <span>Add another colour</span>
+              <div className="admin-custom-color-controls">
+                <input
+                  value={customColorName}
+                  onChange={(event) => { setCustomColorName(event.target.value); setCustomColorError(""); }}
+                  maxLength="40"
+                  placeholder="Colour name"
+                  aria-label="Custom colour name"
+                  disabled={saving}
+                />
+                <input
+                  type="color"
+                  value={customColorHex}
+                  onChange={(event) => setCustomColorHex(event.target.value)}
+                  aria-label="Choose custom colour"
+                  disabled={saving}
+                />
+                <button type="button" className="admin-row-action-button" onClick={addCustomColor} disabled={saving}>Add colour</button>
+              </div>
+              {customColorError && <small role="alert">{customColorError}</small>}
+            </div>
+          </div>
           <label>
-            Product image URL <span className="admin-label-optional">Optional</span>
-            <input name="image" type="url" defaultValue={product?.image || ""} placeholder="https://…" />
+            Available sizes <span className="admin-label-optional">Separate sizes with commas</span>
+            <input
+              name="sizes"
+              defaultValue={(product?.sizes || ["S", "M", "L", "XL"]).join(", ")}
+              maxLength="200"
+              placeholder="S, M, L, XL"
+              required
+            />
           </label>
+          <div className="admin-product-image-field">
+            <span>Product images <span className="admin-label-optional">Optional · up to 7</span></span>
+            <div className="admin-product-image-grid" role="list" aria-label="Selected product images">
+              {productImages.map((image, index) => (
+                <div className="admin-product-image-card" key={image.id} role="listitem">
+                  <img src={image.src} alt={`Product image ${index + 1}`} />
+                  <span className="admin-product-image-number">{index + 1}</span>
+                  <button
+                    type="button"
+                    className="admin-product-image-remove"
+                    aria-label={`Remove product image ${index + 1}`}
+                    onClick={() => removeProductImage(image.id)}
+                    disabled={saving}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+              {productImages.length < MAX_PRODUCT_IMAGES && (
+                <label className="admin-product-image-add">
+                  <ImagePlus size={22} aria-hidden="true" />
+                  <span>Add images</span>
+                  <input
+                    className="admin-product-image-input"
+                    type="file"
+                    accept=".avif,.gif,.jpg,.jpeg,.png,.webp,image/avif,image/gif,image/jpeg,image/png,image/webp"
+                    onChange={selectImages}
+                    aria-label="Upload up to seven product images from device"
+                    multiple
+                    disabled={saving}
+                  />
+                </label>
+              )}
+            </div>
+            <span className="admin-product-image-help">
+              {productImages.length} of {MAX_PRODUCT_IMAGES} images · JPEG, PNG, WebP, AVIF, or GIF · Up to 8 MB each
+            </span>
+          </div>
+          <div className="admin-product-media-field">
+            <span>Optional animation or video</span>
+            <div className="admin-product-media-grid">
+              <div className="admin-product-media-card">
+                {productVideo ? (
+                  <>
+                    {isAnimatedMedia(productVideo) ? (
+                      <img src={productVideo.src} alt="Product animation preview" />
+                    ) : (
+                      <video src={productVideo.src} muted preload="metadata" />
+                    )}
+                    <span className="admin-product-media-type">{isAnimatedMedia(productVideo) ? "ANIMATION" : "VIDEO"}</span>
+                    <button type="button" onClick={removeVideo} disabled={saving} aria-label="Remove product media">
+                      <X size={14} />
+                    </button>
+                  </>
+                ) : (
+                  <label>
+                    <ImagePlus size={20} />
+                    <span>Add animation</span>
+                    <input type="file" accept=".gif,.mp4,.webm,image/gif,video/mp4,video/webm" onChange={selectVideo} disabled={saving} />
+                  </label>
+                )}
+              </div>
+            </div>
+            <span className="admin-product-image-help">GIF up to 8 MB or MP4/WebM up to 25 MB · 15 seconds maximum · Background removed automatically</span>
+          </div>
           {formError && <p className="admin-form-error" role="alert">{formError}</p>}
           <div className="admin-modal-actions">
             <button type="button" className="admin-secondary-button" onClick={onClose} disabled={saving}>Cancel</button>
@@ -218,6 +549,8 @@ export default function AdminPage({
   onCarouselSlidesChange,
   onProductsLoaded,
   onCarouselLoaded,
+  aiHangerMedia,
+  onAiHangerMediaChange,
   go,
 }) {
   const [activeView, setActiveView] = useState("overview");
@@ -441,7 +774,8 @@ export default function AdminPage({
     { id: "products", label: "Products", icon: Shirt, count: products.length },
     { id: "categories", label: "Categories", icon: Boxes, count: categories.length },
     { id: "carousel", label: "Homepage carousel", icon: Images, count: `${carouselSlides.length}/8` },
-    { id: "orders", label: "Orders", icon: ShoppingBag, count: orders.length },
+    { id: "hanger", label: "AI hanger media", icon: ImagePlus },
+    { id: "orders", label: "Order management", icon: ShoppingBag, count: orders.length },
     { id: "customers", label: "Customers", icon: Users, count: customerCount },
     { id: "returns", label: "Returns & exchanges", icon: RotateCcw, count: customerRequests.length },
     { id: "reviews", label: "Product reviews", icon: Star, count: customerReviews.length },
@@ -480,7 +814,6 @@ export default function AdminPage({
           <div className="admin-help-card">
             <span className="admin-help-icon"><LifeBuoy size={17} /></span>
             <strong>Need a hand?</strong>
-            <p>Catalogue and owner-managed records are saved to the backend database.</p>
           </div>
           <button className="admin-back-link" type="button" onClick={() => go("/")}>
             <ArrowLeft size={16} /> Back to storefront
@@ -531,11 +864,6 @@ export default function AdminPage({
                   <Plus size={17} /> Add product
                 </button>
               </div>
-              <div className="admin-local-note">
-                <CircleAlert size={16} />
-                <span>Customer profiles, requests, coupons and order statuses are synchronized through the Raja Garments backend.</span>
-              </div>
-
               <section className="admin-stat-grid" aria-label="Store summary">
                 <article className="admin-stat-card">
                   <div className="admin-stat-top"><span>CATALOGUE</span><i><Package size={17} /></i></div>
@@ -591,7 +919,7 @@ export default function AdminPage({
                         <li key={product.id}>
                           <span className="admin-stock-initial">{product.name.slice(0, 1)}</span>
                           <span className="admin-low-stock-name"><b>{product.name}</b><small>{product.category}</small></span>
-                          <strong>{product.stock} left</strong>
+                          <strong>{product.stock === 0 ? "Out of stock" : `${product.stock} remaining`}</strong>
                         </li>
                       ))}
                     </ul>
@@ -667,7 +995,7 @@ export default function AdminPage({
                           <td>
                             {Number.isInteger(product.stock) ? (
                               <span className={`admin-stock-status${product.stock <= 5 ? " is-low" : ""}`}>
-                                <i /> {product.stock === 0 ? "Out of stock" : `${product.stock} in stock`}
+                                <i /> {product.stock === 0 ? "Out of stock" : `${product.stock} remaining`}
                               </span>
                             ) : <span className="admin-stock-untracked">Not tracked</span>}
                           </td>
@@ -691,6 +1019,19 @@ export default function AdminPage({
           )}
 
           {activeView === "orders" && <OrdersManager orders={orders} products={products} onOrdersChange={saveOrders} />}
+
+          {activeView === "hanger" && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="admin-overline">STOREFRONT MEDIA</span>
+                  <h1>AI hanger <span>animation</span></h1>
+                  <p>Replace the rotating animation shown with the product collection.</p>
+                </div>
+              </div>
+              <AdminHangerMediaManager media={aiHangerMedia} onMediaChange={onAiHangerMediaChange} />
+            </>
+          )}
 
           {activeView === "customers" && <CustomersManager customers={customers} />}
           {activeView === "returns" && <CustomerRequestsManager requests={customerRequests} onSave={updateCustomerRequest} />}

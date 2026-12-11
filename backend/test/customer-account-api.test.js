@@ -131,6 +131,52 @@ test("customer account data, requests, and checkout configuration are owner-scop
       carousel: [{ id: "account-test-banner", image: "/assets/test.jpg", alt: "Test banner" }],
     });
     assert.equal(bootstrapped.response.status, 200);
+    const productImageBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const productImageForm = new FormData();
+    productImageForm.append("image", new Blob([productImageBytes], { type: "image/png" }), "product.png");
+    const uploadedProductImageResponse = await fetch(`${baseUrl}/api/admin/products/images`, {
+      method: "POST",
+      headers: {
+        Cookie: owner.cookie,
+        Origin: "http://127.0.0.1:5173",
+        "X-CSRF-Token": owner.csrfToken,
+      },
+      body: productImageForm,
+    });
+    const uploadedProductImage = await uploadedProductImageResponse.json();
+    assert.equal(uploadedProductImageResponse.status, 201);
+    assert.match(uploadedProductImage.image, /^\/uploads\/products\/[a-f0-9-]{36}\.png$/);
+    const storedProductImage = await fetch(`${baseUrl}${uploadedProductImage.image}`);
+    assert.equal(storedProductImage.status, 200);
+    assert.equal(storedProductImage.headers.get("content-type"), "image/png");
+    const productCatalog = await request(owner, "/api/admin/products");
+    const productWithImage = productCatalog.payload.map((product) =>
+      product.id === 1
+        ? {
+          ...product,
+          image: uploadedProductImage.image,
+          images: Object.fromEntries(
+            ["front", "left", "right", "back", "detail1", "detail2", "detail3"]
+              .map((view) => [view, uploadedProductImage.image]),
+          ),
+        }
+        : product,
+    );
+    const savedProductCatalog = await request(owner, "/api/admin/products", "PUT", { products: productWithImage });
+    assert.equal(savedProductCatalog.response.status, 200);
+    const savedProduct = savedProductCatalog.payload.find((product) => product.id === 1);
+    assert.equal(savedProduct.image, uploadedProductImage.image);
+    assert.equal(Object.keys(savedProduct.images).length, 7);
+    const eightProductImages = productWithImage.map((product) => (
+      product.id === 1
+        ? { ...product, images: { ...product.images, detail4: uploadedProductImage.image } }
+        : product
+    ));
+    const rejectedProductImages = await request(owner, "/api/admin/products", "PUT", { products: eightProductImages });
+    assert.equal(rejectedProductImages.response.status, 400);
     const addedOrders = await request(owner, "/api/admin/orders", "PUT", { orders: [
       {
         orderNumber: "RG-TEST-ORDER1",
@@ -337,6 +383,68 @@ test("customer account data, requests, and checkout configuration are owner-scop
     });
     assert.equal(missingGateway.response.status, 503);
     assert.match(missingGateway.payload.error, /Razorpay is not configured/);
+    const savedCoupon = await request(owner, "/api/admin/coupons", "POST", {
+      code: "SAVE10",
+      description: "Ten percent off",
+      discountType: "percent",
+      discountValue: 10,
+      minimumOrder: 500,
+      maxUses: 2,
+    });
+    assert.equal(savedCoupon.response.status, 201);
+    await request(owner, "/api/admin/coupons", "POST", {
+      code: "MIN1500",
+      description: "Minimum order coupon",
+      discountType: "fixed",
+      discountValue: 100,
+      minimumOrder: 1500,
+    });
+    const invalidCouponOrder = await request(first.client, "/api/customer/checkout/orders", "POST", {
+      addressId: address.payload.id,
+      paymentMethod: "COD",
+      couponCode: "NOTREAL",
+      items: [{ productId: 1, quantity: 1 }],
+    });
+    assert.equal(invalidCouponOrder.response.status, 400);
+    const belowMinimumOrder = await request(first.client, "/api/customer/checkout/orders", "POST", {
+      addressId: address.payload.id,
+      paymentMethod: "COD",
+      couponCode: "MIN1500",
+      items: [{ productId: 1, quantity: 1 }],
+    });
+    assert.equal(belowMinimumOrder.response.status, 400);
+    assert.match(belowMinimumOrder.payload.error, /minimum order/i);
+    const stockBeforeCod = (await request(owner, "/api/admin/products"))
+      .payload.find((product) => product.id === 1).stock;
+    const codOrder = await request(first.client, "/api/customer/checkout/orders", "POST", {
+      addressId: address.payload.id,
+      paymentMethod: "COD",
+      couponCode: "save10",
+      items: [{ productId: 1, quantity: 1 }],
+    });
+    assert.equal(codOrder.response.status, 201);
+    assert.equal(codOrder.payload.paymentMethod, "COD");
+    const codOrderDetails = (await request(first.client, "/api/customer/account"))
+      .payload.orders.find((order) => order.orderNumber === codOrder.payload.orderNumber);
+    assert.equal(codOrderDetails.paymentMethod, "COD");
+    assert.equal(codOrderDetails.paymentStatus, "Pending");
+    assert.equal(codOrderDetails.orderStatus, "New");
+    assert.equal(codOrderDetails.couponCode, "SAVE10");
+    assert.equal(codOrderDetails.discount, 100);
+    assert.equal(codOrderDetails.total, 900);
+    assert.equal((await request(owner, "/api/admin/coupons"))
+      .payload.find((coupon) => coupon.code === "SAVE10").usesCount, 1);
+    assert.equal((await request(owner, "/api/admin/products"))
+      .payload.find((product) => product.id === 1).stock, stockBeforeCod - 1);
+    const cancelledCodOrder = await request(
+      first.client,
+      `/api/customer/orders/${encodeURIComponent(codOrder.payload.orderNumber)}/cancel`,
+      "POST",
+      {},
+    );
+    assert.equal(cancelledCodOrder.payload.order.orderStatus, "Cancelled");
+    assert.equal((await request(owner, "/api/admin/products"))
+      .payload.find((product) => product.id === 1).stock, stockBeforeCod);
 
     const secondSession = await createClient(baseUrl);
     const secondLogin = await request(secondSession, "/api/auth/customer/login", "POST", {

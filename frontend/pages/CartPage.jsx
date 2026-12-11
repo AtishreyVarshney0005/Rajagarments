@@ -1,5 +1,5 @@
 import "./CartPage.css";
-import { inr } from "../data.js";
+import { inr, stockStatusFor } from "../data.js";
 import { ProductImage } from "../components/ProductImage.jsx";
 
 const serviceHighlights = [
@@ -72,6 +72,7 @@ export default function CartPage({ items, go, removeItem, updateQuantity, onChec
               {items.map((item) => {
                 const quantity = item.quantity || 1;
                 const originalPrice = item.mrp || item.price;
+                const stockStatus = stockStatusFor(item);
                 return (
                   <article className="cart-item-card" key={item.lineId}>
                     <ProductImage
@@ -103,8 +104,8 @@ export default function CartPage({ items, go, removeItem, updateQuantity, onChec
                         <span>Colour <strong>{item.color?.name || "Selected colour"}</strong></span>
                       </div>
                       <div className="cart-stock-status">
-                        <span aria-hidden="true" />
-                        <strong>{item.stockStatus?.[0] || "In stock"}</strong>
+                        <span className={stockStatus.isOutOfStock ? "is-out-of-stock" : ""} aria-hidden="true" />
+                        <strong className={stockStatus.isOutOfStock ? "is-out-of-stock" : ""}>{stockStatus.label}</strong>
                       </div>
                       <div className="cart-item-bottom">
                         <div className="cart-quantity-control" role="group" aria-label={`Quantity for ${item.name}`}>
@@ -120,7 +121,7 @@ export default function CartPage({ items, go, removeItem, updateQuantity, onChec
                           <button
                             type="button"
                             aria-label={`Increase quantity of ${item.name}`}
-                            disabled={quantity >= 10}
+                            disabled={quantity >= 10 || (stockStatus.isTracked && quantity >= item.stock)}
                             onClick={() => updateQuantity(item.lineId, quantity + 1)}
                           >
                             +

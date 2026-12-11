@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  CalendarDays,
   Camera,
+  Check,
   ChevronRight,
   CreditCard,
+  CircleX,
   Download,
   Eye,
   Heart,
@@ -18,7 +21,7 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { inr } from "../data.js";
+import { inr, paymentStatusLabel } from "../data.js";
 import {
   changeCustomerPassword,
   cancelCustomerOrder,
@@ -56,6 +59,14 @@ function formatDate(value) {
     : "—";
 }
 
+function formatExpectedDeliveryDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return "";
+  return formatDate(date);
+}
+
 function dateInputValue(value = new Date()) {
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
@@ -65,6 +76,53 @@ function dateInputValue(value = new Date()) {
 
 function Status({ children }) {
   return <span className="account-status">{children}</span>;
+}
+
+const orderProgressSteps = [
+  { status: "New", label: "Order placed", message: "Your order has been received." },
+  { status: "Processing", label: "Processing", message: "Your order is being prepared." },
+  { status: "Shipped", label: "On the way", message: "Your order is on its way." },
+  { status: "Delivered", label: "Delivered", message: "Your order has been delivered. We hope you enjoy it." },
+];
+
+function OrderTracking({ order }) {
+  if (order.orderStatus === "Cancelled") {
+    return (
+      <div className="account-order-cancelled" role="status">
+        <CircleX size={20} aria-hidden="true" />
+        <div><strong>Order cancelled</strong><p>This order will not be delivered.</p></div>
+      </div>
+    );
+  }
+
+  const currentStep = Math.max(0, orderProgressSteps.findIndex((step) => step.status === order.orderStatus));
+  const expectedDelivery = formatExpectedDeliveryDate(order.expectedDeliveryDate);
+
+  return (
+    <div className="account-order-tracking" role="group" aria-label={`Delivery progress: ${order.orderStatus}`}>
+      <ol className="account-order-tracking-steps">
+        {orderProgressSteps.map((step, index) => (
+          <li
+            className={`${index < currentStep ? "is-complete" : ""} ${index === currentStep ? "is-current" : ""}`.trim()}
+            aria-current={index === currentStep ? "step" : undefined}
+            key={step.status}
+          >
+            <span className="account-order-step-marker">{index < currentStep ? <Check size={14} aria-hidden="true" /> : index + 1}</span>
+            <span className="account-order-step-label">{step.label}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="account-order-tracking-message"><strong>{orderProgressSteps[currentStep].label}:</strong> {orderProgressSteps[currentStep].message}</p>
+      {order.orderStatus !== "Delivered" && (
+        <p className="account-order-expected-delivery">
+          <CalendarDays size={15} aria-hidden="true" />
+          <span>{expectedDelivery
+            ? <><strong>Expected delivery:</strong> {expectedDelivery}</>
+            : <strong>Expected delivery date to be confirmed by the store.</strong>}</span>
+        </p>
+      )}
+    </div>
+  );
 }
 
 function ProductRows({ products, go, emptyLabel }) {
@@ -216,7 +274,7 @@ export default function AccountPage({
   }, [customer?.id, onCustomerChange]);
 
   useEffect(() => {
-    if (!customer || tab !== "orders") return undefined;
+    if (!customer || !["orders", "notifications"].includes(tab)) return undefined;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         loadData().catch((requestError) => setError(requestError.message || "Could not refresh orders."));
@@ -436,8 +494,9 @@ export default function AccountPage({
               <div className="account-order-list">{orders.map((order) => (
                 <article className="account-order-card" key={order.orderNumber}>
                   <header><span><strong>{order.orderNumber}</strong><small>Placed {formatDate(order.createdAt)}</small></span><Status>{order.orderStatus}</Status></header>
+                  <OrderTracking order={order} />
                   <div className="account-order-lines">{order.items.map((item, index) => <p key={`${item.productId}-${index}`}>{item.quantity} × {item.productName}{item.size ? ` · ${item.size}` : ""}{item.color ? ` · ${item.color}` : ""}</p>)}</div>
-                  <footer><span>{inr(order.total)} · Payment {order.paymentStatus}</span><div>
+                  <footer><span>{inr(order.total)} · Payment {paymentStatusLabel(order)}</span><div>
                     <a className="account-secondary" href={`/api/customer/orders/${encodeURIComponent(order.orderNumber)}/invoice`} download><Download size={15} /> Invoice</a>
                     {["New", "Processing"].includes(order.orderStatus) && <button type="button" className="account-danger" disabled={saving} onClick={() => {
                       if (window.confirm(`Cancel order ${order.orderNumber}?`)) {
@@ -488,7 +547,7 @@ export default function AccountPage({
             {tab === "payments" && <>
               <div className="account-panel-heading"><div><h2>Payment history</h2><p>Payments reflect the current order/payment records.</p></div></div>
               <div className="account-table-wrap"><table className="account-table"><thead><tr><th>ORDER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>
-                {(data?.payments || []).map((payment) => <tr key={payment.orderNumber}><td>{payment.orderNumber}</td><td>{payment.provider || payment.paymentMethod}</td><td>{payment.transactionId || "—"}</td><td>{inr(payment.amount)}</td><td>{payment.status}</td></tr>)}
+                {(data?.payments || []).map((payment) => <tr key={payment.orderNumber}><td>{payment.orderNumber}</td><td>{payment.provider || payment.paymentMethod}</td><td>{payment.transactionId || "—"}</td><td>{inr(payment.amount)}</td><td>{paymentStatusLabel({ paymentMethod: payment.paymentMethod, paymentStatus: payment.status })}</td></tr>)}
                 {!data?.payments?.length && <tr><td colSpan="5">No payment records yet.</td></tr>}
               </tbody></table></div>
               <p className="account-muted">Refunds for Razorpay orders update after the gateway confirms processing. Manual payments must be reconciled by the store.</p>

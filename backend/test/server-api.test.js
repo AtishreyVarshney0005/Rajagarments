@@ -215,6 +215,13 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     const publicCatalog = await fetch(`${baseUrl}/api/storefront/catalog`);
     assert.equal((await publicCatalog.json()).products[0].name, "Test shirt");
 
+    const defaultHangerMedia = await fetch(`${baseUrl}/api/storefront/ai-hanger/media`);
+    assert.deepEqual(await defaultHangerMedia.json(), { media: null });
+    const unauthenticatedHangerUpload = await fetch(`${baseUrl}/api/admin/ai-hanger/media`, {
+      method: "POST",
+    });
+    assert.equal(unauthenticatedHangerUpload.status, 401);
+
     const invalidOrigin = await fetch(`${baseUrl}/api/admin/products`, {
       method: "PUT",
       headers: {

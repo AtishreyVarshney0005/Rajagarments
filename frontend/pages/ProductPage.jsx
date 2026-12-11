@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import "./ProductPage.css";
-import { COLORS, REVIEWS, discount, inr } from "../data.js";
+import { COLORS, REVIEWS, discount, inr, stockStatusFor } from "../data.js";
 import { ProductImage } from "../components/ProductImage.jsx";
 import { Stars } from "../components/Reviews.jsx";
 import { getProductReviews } from "../adminApi.js";
@@ -16,17 +16,41 @@ export default function ProductPage({
   go,
 }) {
   const [size, setSize] = useState(item.sizes.includes("M") ? "M" : item.sizes[0]);
-  const [selectedColor, setSelectedColor] = useState(item.color);
+  const productColors = Array.isArray(item.availableColors) && item.availableColors.length
+    ? item.availableColors
+    : COLORS;
+  const [selectedColor, setSelectedColor] = useState(
+    productColors.find((color) => color.name === item.color?.name) || productColors[0],
+  );
   const [quantity, setQuantity] = useState(1);
-  const [activeView, setActiveView] = useState("front");
+  const [activeView, setActiveView] = useState("front-0");
   const [zoomOpen, setZoomOpen] = useState(false);
   const [customerReviews, setCustomerReviews] = useState([]);
-  const productViews = [
-    { id: "front", label: "Front", src: item.images?.front || item.image },
-    { id: "left", label: "Left", src: item.images?.left },
-    { id: "right", label: "Right", src: item.images?.right },
-    { id: "back", label: "Back", src: item.images?.back },
-  ].filter((view) => view.src);
+  const viewLabels = { front: "Front", left: "Left", right: "Right", back: "Back" };
+  const imageEntries = Object.entries(item.images || {})
+    .filter(([, src]) => typeof src === "string" && src)
+    .slice(0, 7);
+  if (!imageEntries.some(([, src]) => src === item.image) && item.image) {
+    imageEntries.unshift(["front", item.image]);
+  }
+  const productViews = imageEntries.slice(0, 7).map(([view, src], index) => ({
+    id: `${view}-${index}`,
+    src,
+    type: "image",
+    label: viewLabels[view] || (view.startsWith("detail") ? `Detail ${view.slice(6)}` : `View ${index + 1}`),
+  }));
+  if (item.video) {
+    const isAnimation = /\.(gif|webp)(?:[?#]|$)/i.test(item.video);
+    productViews.push({
+      id: "video",
+      src: item.video,
+      type: isAnimation ? "image" : "video",
+      label: isAnimation ? "Animation" : "Video",
+    });
+  }
+  if (!productViews.length && item.image) {
+    productViews.push({ id: "front-0", label: "Front", src: item.image, type: "image" });
+  }
   const selectedView =
     productViews.find((view) => view.id === activeView) || productViews[0];
   const relatedProducts = products
@@ -47,6 +71,8 @@ export default function ProductPage({
   const fabric = item.productDetails?.find(([label]) => label === "Fabric")?.[1];
   const material = item.productDetails?.find(([label]) => label === "Material")?.[1];
   const fit = item.productDetails?.find(([label]) => label === "Fit")?.[1];
+  const stockStatus = stockStatusFor(item);
+  const maxQuantity = stockStatus.isTracked ? Math.min(10, item.stock) : 10;
 
   useEffect(() => {
     let active = true;
@@ -97,13 +123,30 @@ export default function ProductPage({
           aria-label="Product images"
         >
           <div className="product-image-stage">
-            <ProductImage
-              className="product-image-main"
-              src={selectedView?.src}
-              alt={`${item.name}${selectedView ? ` — ${selectedView.label} view` : ""}`}
-              loading="eager"
-            />
-            {selectedView?.src && (
+            {selectedView?.type === "video" ? (
+              <video
+                className="product-media-main"
+                src={selectedView.src}
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                aria-label={`${item.name} product video`}
+                onMouseEnter={(event) => event.currentTarget.play().catch(() => {})}
+                onMouseLeave={(event) => {
+                  event.currentTarget.pause();
+                  event.currentTarget.currentTime = 0;
+                }}
+              />
+            ) : (
+              <ProductImage
+                className="product-image-main"
+                src={selectedView?.src}
+                alt={`${item.name}${selectedView ? ` — ${selectedView.label} view` : ""}`}
+                loading="eager"
+              />
+            )}
+            {selectedView?.src && selectedView.type !== "video" && (
               <button
                 type="button"
                 className="product-zoom-trigger"
@@ -138,10 +181,23 @@ export default function ProductPage({
                   type="button"
                   className="product-view-option"
                   aria-label={`${view.label} product view`}
-                  aria-pressed={activeView === view.id}
+                  aria-pressed={selectedView?.id === view.id}
                   onClick={() => setActiveView(view.id)}
                 >
-                  <img src={view.src} alt="" loading="lazy" decoding="async" />
+                  {view.type === "video" ? (
+                    <video
+                      src={view.src}
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                      aria-hidden="true"
+                      onMouseEnter={(event) => event.currentTarget.play().catch(() => {})}
+                      onMouseLeave={(event) => event.currentTarget.pause()}
+                    />
+                  ) : (
+                    <img src={view.src} alt="" loading="lazy" decoding="async" />
+                  )}
                   <span>{view.label}</span>
                 </button>
               ))}
@@ -178,16 +234,16 @@ export default function ProductPage({
             {item.description || `A considered piece from our ${item.category.toLowerCase()} collection. Thoughtfully chosen for easy styling and everyday wear.`}
           </p>
 
-          <div className="product-stock-line">
+          <div className={`product-stock-line${stockStatus.isOutOfStock ? " is-out-of-stock" : ""}`}>
             <span className="stock-indicator" aria-hidden="true" />
-            <strong>{item.stockStatus?.[0] || "Available"}</strong>
-            <span>Ready for a new home</span>
+            <strong>{stockStatus.label}</strong>
+            <span>{stockStatus.isTracked ? stockStatus.isOutOfStock ? "Currently unavailable" : "Ready to ship" : "Ready for a new home"}</span>
           </div>
 
           <div className="product-color-option">
             <span className="product-option-label">Colour <strong>{selectedColor.name}</strong></span>
             <div className="product-color-options" role="group" aria-label="Select colour">
-              {COLORS.map((color) => (
+              {productColors.map((color) => (
                 <button
                   key={color.name}
                   type="button"
@@ -232,24 +288,26 @@ export default function ProductPage({
               <button
                 type="button"
                 aria-label="Increase quantity"
-                disabled={quantity >= 10}
-                onClick={() => setQuantity((value) => Math.min(10, value + 1))}
+                disabled={quantity >= maxQuantity}
+                onClick={() => setQuantity((value) => Math.min(maxQuantity, value + 1))}
               >+</button>
             </div>
             <button
               type="button"
               className="product-add-button"
               onClick={() => addToCart(selectedItem)}
+              disabled={stockStatus.isOutOfStock}
             >
-              Add to Cart <span aria-hidden="true">→</span>
+              {stockStatus.isOutOfStock ? "Out of stock" : <>Add to Cart <span aria-hidden="true">→</span></>}
             </button>
             <button
               type="button"
               className="product-buy-button"
               onClick={() => buyNow(selectedItem)}
               aria-label="Buy now"
+              disabled={stockStatus.isOutOfStock}
             >
-              Buy now
+              {stockStatus.isOutOfStock ? "Out of stock" : "Buy now"}
             </button>
           </div>
 

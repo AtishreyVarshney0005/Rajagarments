@@ -1,11 +1,78 @@
+import { randomUUID } from "node:crypto";
 import { db, withTransaction } from "./db.js";
+import {
+  imageContentType,
+  imageExtensionFromBuffer,
+  videoExtensionFromBuffer,
+} from "./image-utils.js";
+import { removeBackgroundFromMedia } from "./background-removal.js";
+import { saveProductImage } from "./storage.js";
 
 const DEFAULT_CATEGORIES = ["Men", "Women", "Festive Wear", "Kids", "Accessories", "New Born"];
 const MAX_PRODUCTS = 2000;
 const MAX_CATEGORY_NAME = 80;
+const MAX_PRODUCT_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_PRODUCT_VIDEO_BYTES = 25 * 1024 * 1024;
+
+export async function uploadAdminProductImage(file) {
+  if (!file?.buffer || file.buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
+    throw new Error("Choose a product image no larger than 8 MB.");
+  }
+  const extension = imageExtensionFromBuffer(file.buffer);
+  if (!extension) throw new Error("Upload a valid JPEG, PNG, WebP, or AVIF image.");
+  if (extension === ".gif") {
+    const processed = await removeBackgroundFromMedia(file.buffer, extension);
+    const fileName = `${randomUUID()}.webp`;
+    await saveProductImage(fileName, processed, "image/webp");
+    return { image: `/uploads/products/${fileName}` };
+  }
+  const fileName = `${randomUUID()}${extension}`;
+  await saveProductImage(fileName, file.buffer, imageContentType(extension));
+  return { image: `/uploads/products/${fileName}` };
+}
+
+export async function uploadAdminProductMedia(file) {
+  if (!file?.buffer) throw new Error("Choose a product image or video to upload.");
+  const imageExtension = imageExtensionFromBuffer(file.buffer);
+  if (imageExtension) {
+    if (file.buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new Error("Product images must be no larger than 8 MB.");
+    }
+    if (imageExtension === ".gif") {
+      const processed = await removeBackgroundFromMedia(file.buffer, imageExtension);
+      const fileName = `${randomUUID()}.webp`;
+      await saveProductImage(fileName, processed, "image/webp");
+      return { media: `/uploads/products/${fileName}`, type: "animation" };
+    }
+    const fileName = `${randomUUID()}${imageExtension}`;
+    await saveProductImage(fileName, file.buffer, imageContentType(imageExtension));
+    return { media: `/uploads/products/${fileName}`, type: "image" };
+  }
+  const videoExtension = videoExtensionFromBuffer(file.buffer);
+  if (!videoExtension) throw new Error("Upload a JPEG, PNG, WebP, GIF, MP4, or WebM file.");
+  if (file.buffer.length > MAX_PRODUCT_VIDEO_BYTES) {
+    throw new Error("Product videos must be no larger than 25 MB.");
+  }
+  const processed = await removeBackgroundFromMedia(file.buffer, videoExtension);
+  const fileName = `${randomUUID()}.webp`;
+  await saveProductImage(fileName, processed, "image/webp");
+  return { media: `/uploads/products/${fileName}`, type: "animation" };
+}
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidProductImage(image) {
+  return typeof image === "string" &&
+    (/^https?:\/\//i.test(image) ||
+      /^\/(?:assets|src\/assets)\/[A-Za-z0-9_./-]+\.(?:jpg|jpeg|png|webp|avif)$/i.test(image) ||
+      /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|avif)$/i.test(image));
+}
+
+function isValidProductMedia(media) {
+  return typeof media === "string" &&
+    (/^https?:\/\//i.test(media) || /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|avif|mp4|webm)$/i.test(media));
 }
 
 function normalizeCategoryName(value) {
@@ -46,17 +113,43 @@ function normalizeProduct(product) {
   if (product.image !== undefined && product.image !== null && typeof product.image !== "string") {
     throw new Error(`Product "${name}" has an invalid image URL.`);
   }
-  if (typeof product.image === "string" && product.image &&
-      !/^https?:\/\//i.test(product.image) &&
-      !/^\/(?:assets|src\/assets|uploads\/)[A-Za-z0-9_./-]+$/.test(product.image)) {
+  if (typeof product.image === "string" && product.image && !isValidProductImage(product.image)) {
     throw new Error(`Product "${name}" image must use an http(s) URL or a managed image path.`);
   }
   if (typeof product.image === "string" && product.image.length > 2048) {
     throw new Error(`Product "${name}" image URL is too long.`);
   }
+  for (const field of ["video"]) {
+    if (product[field] !== undefined && product[field] !== null && typeof product[field] !== "string") {
+      throw new Error(`Product "${name}" has an invalid ${field}.`);
+    }
+    if (typeof product[field] === "string" && product[field] &&
+        (!isValidProductMedia(product[field]) || product[field].length > 2048)) {
+      throw new Error(`Product "${name}" ${field} must use an http(s) URL or a managed media path.`);
+    }
+  }
+  if (product.images !== undefined && product.images !== null) {
+    if (!isRecord(product.images)) {
+      throw new Error(`Product "${name}" can have up to 7 product images.`);
+    }
+    const imageValues = Object.values(product.images);
+    const primaryImageIsSeparate = typeof product.image === "string" &&
+      product.image &&
+      !imageValues.includes(product.image);
+    if (imageValues.length + Number(primaryImageIsSeparate) > 7) {
+      throw new Error(`Product "${name}" can have up to 7 product images.`);
+    }
+    for (const [view, image] of Object.entries(product.images)) {
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(view) ||
+          !isValidProductImage(image) ||
+          image.length > 2048) {
+        throw new Error(`Product "${name}" has an invalid product image.`);
+      }
+    }
+  }
 
   const extra = { ...product };
-  for (const field of ["id", "name", "category", "type", "price", "mrp", "stock", "image", "description"]) {
+  for (const field of ["id", "name", "category", "type", "price", "mrp", "stock", "image", "description", "gif"]) {
     delete extra[field];
   }
 

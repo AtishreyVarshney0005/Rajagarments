@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Heart, ShoppingBag, Star } from "lucide-react";
-import { discount, fabricOf, inr } from "../data.js";
+import { discount, fabricOf, inr, stockStatusFor } from "../data.js";
 import { ProductImage } from "./ProductImage.jsx";
 import "./ProductCard.css";
 
@@ -12,11 +12,37 @@ export default function ProductCard({
   isWishlisted,
 }) {
   const [added, setAdded] = useState(false);
+  const [isImageHovered, setIsImageHovered] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const feedbackTimer = useRef(null);
   const quickAddSize = product.sizes?.[0] || "One size";
   const fabric = fabricOf(product);
+  const stockStatus = stockStatusFor(product);
+  const productImageOrder = ["front", "right", "back", "left", "detail1", "detail2", "detail3"];
+  const productImageKeys = new Set(productImageOrder);
+  const productImages = [
+    product.images?.front || product.image,
+    ...productImageOrder.slice(1).map((view) => product.images?.[view]),
+    ...Object.entries(product.images || {})
+      .filter(([view]) => !productImageKeys.has(view))
+      .map(([, image]) => image),
+  ].filter((image, index, images) => typeof image === "string" && image && images.indexOf(image) === index);
+  const displayedImage = productImages[activeImageIndex] || product.image;
 
   useEffect(() => () => window.clearTimeout(feedbackTimer.current), []);
+
+  useEffect(() => {
+    if (!isImageHovered || productImages.length < 2) return undefined;
+    const imageTimer = window.setInterval(() => {
+      setActiveImageIndex((index) => (index + 1) % productImages.length);
+    }, 1000);
+    return () => window.clearInterval(imageTimer);
+  }, [isImageHovered, productImages.length]);
+
+  const stopImagePreview = () => {
+    setIsImageHovered(false);
+    setActiveImageIndex(0);
+  };
 
   const handleAddToCart = () => {
     addToCart({
@@ -37,9 +63,13 @@ export default function ProductCard({
           className="store-product-open"
           type="button"
           onClick={() => go(`/products/${product.id}`)}
+          onMouseEnter={() => {
+            if (productImages.length > 1) setIsImageHovered(true);
+          }}
+          onMouseLeave={stopImagePreview}
           aria-label={`View ${product.name}`}
         >
-          <ProductImage src={product.image} alt={product.name} />
+          <ProductImage src={displayedImage} alt={product.name} />
         </button>
         <span className="store-product-discount">{discount(product)}% OFF</span>
         <button
@@ -72,6 +102,10 @@ export default function ProductCard({
           <ArrowUpRight aria-hidden="true" />
         </button>
         {fabric && <p className="store-product-fabric">{fabric}</p>}
+        <div className={`store-product-stock${stockStatus.isOutOfStock ? " is-out-of-stock" : ""}`}>
+          <span aria-hidden="true" />
+          <strong>{stockStatus.label}</strong>
+        </div>
         <div className="store-product-price">
           <strong>{inr(product.price)}</strong>
           <s>{inr(product.mrp)}</s>
@@ -81,14 +115,17 @@ export default function ProductCard({
           className={`store-product-add${added ? " is-added" : ""}`}
           type="button"
           onClick={handleAddToCart}
+          disabled={stockStatus.isOutOfStock}
           aria-label={
-            added
+            stockStatus.isOutOfStock
+              ? `${product.name} is out of stock`
+              : added
               ? `${product.name} added to cart`
               : `Add ${product.name} to cart, size ${quickAddSize}`
           }
         >
           <ShoppingBag aria-hidden="true" />
-          {added ? "Added to bag" : `Add to bag · ${quickAddSize}`}
+          {stockStatus.isOutOfStock ? "Out of stock" : added ? "Added to bag" : `Add to bag · ${quickAddSize}`}
         </button>
       </div>
     </article>

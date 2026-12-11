@@ -43,10 +43,6 @@ export default function AdminLogin({ onLogin, initialError = "" }) {
           {error && <p className="admin-form-error" role="alert"><AlertCircle size={16} /> {error}</p>}
           <button type="submit" className="admin-primary-button" disabled={submitting}><LockKeyhole size={18} /> {submitting ? "Signing in..." : "Sign in securely"}</button>
         </form>
-        <div className="admin-login-warning">
-          <LockKeyhole size={18} />
-          <span>Owner access is verified by the Raja Garments backend.</span>
-        </div>
       </section>
     </main>
   );

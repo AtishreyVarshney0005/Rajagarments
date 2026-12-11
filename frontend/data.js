@@ -168,8 +168,29 @@ export const SHIRTS = [
 ];
 
 export const inr = (amount) => `₹${amount.toLocaleString("en-IN")}`;
+export const stockStatusFor = (product, fallback = "In stock") => {
+  const isTracked = Number.isSafeInteger(product?.stock) && product.stock >= 0;
+  const isOutOfStock = isTracked && product.stock === 0;
+  return {
+    isTracked,
+    isOutOfStock,
+    label: isTracked
+      ? isOutOfStock ? "Out of stock" : `${product.stock} remaining`
+      : product?.stockStatus?.[0] || fallback,
+  };
+};
 export const discount = (product) =>
   Math.round(((product.mrp - product.price) / product.mrp) * 100);
+export const matchesDiscountTier = (product, tier) => {
+  const productDiscount = discount(product);
+  return productDiscount >= tier && (tier === 60 || productDiscount < tier + 10);
+};
+export const paymentStatusLabel = (order) => {
+  const paymentMethod = String(order.paymentMethod || "").toLowerCase().replace(/[^a-z]/g, "");
+  return paymentMethod === "cod" || paymentMethod === "cashondelivery"
+    ? "COD"
+    : order.paymentStatus || "Pending";
+};
 export const fabricOf = (product) =>
   product.fabric ||
   product.productDetails?.find(

@@ -249,10 +249,17 @@
   background: #6b9468;
   box-shadow: 0 0 0 3px #edf3eb;
 }
+.cart-stock-status > span.is-out-of-stock {
+  background: #b74942;
+  box-shadow: 0 0 0 3px #f7e9e7;
+}
 .cart-stock-status strong {
   color: #567552;
   font-size: 9px;
   font-weight: 600;
+}
+.cart-stock-status strong.is-out-of-stock {
+  color: #a33b35;
 }
 .cart-item-bottom {
   display: flex;

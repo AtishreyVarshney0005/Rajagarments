@@ -9,18 +9,21 @@ import {
   X,
 } from "lucide-react";
 import ProductCard from "../components/ProductCard.jsx";
-import { fabricOf, inr } from "../data.js";
+import InteractiveRack from "../components/InteractiveRack.jsx";
+import { fabricOf, inr, matchesDiscountTier } from "../data.js";
 import "./ListingPage.css";
 
 const sortModes = ["popularity", "low", "high", "newest"];
+const discountTiers = [30, 40, 50, 60];
 
-function initialFilters(category = "", minPrice, maxPrice) {
+function initialFilters(category = "", minPrice, maxPrice, discountTier = "") {
   return {
     categories: category ? [category] : [],
     sizes: [],
     fabrics: [],
     minPrice,
     maxPrice,
+    discount: discountTier,
   };
 }
 
@@ -31,9 +34,13 @@ export default function ListingPage({
   wishlist = [],
   initialQuery = "",
   initialCategory = "",
+  initialDiscount = "",
   initialSort = "popularity",
   catalogProducts,
 }) {
+  const selectedDiscount = discountTiers.includes(Number(initialDiscount))
+    ? Number(initialDiscount)
+    : "";
   const categories = [...new Set(catalogProducts.map((product) => product.category))].sort();
   const sizes = [...new Set(catalogProducts.flatMap((product) => product.sizes || []))].sort(
     new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare,
@@ -49,10 +56,10 @@ export default function ListingPage({
     sortModes.includes(initialSort) ? initialSort : "popularity",
   );
   const [draftFilters, setDraftFilters] = useState(() =>
-    initialFilters(initialCategory, minPrice, maxPrice),
+    initialFilters(initialCategory, minPrice, maxPrice, selectedDiscount),
   );
   const [appliedFilters, setAppliedFilters] = useState(() =>
-    initialFilters(initialCategory, minPrice, maxPrice),
+    initialFilters(initialCategory, minPrice, maxPrice, selectedDiscount),
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -68,6 +75,7 @@ export default function ListingPage({
 
       return (
         matchesSearch &&
+        (!appliedFilters.discount || matchesDiscountTier(product, appliedFilters.discount)) &&
         (!appliedFilters.categories.length ||
           appliedFilters.categories.includes(product.category)) &&
         (!appliedFilters.sizes.length ||
@@ -94,6 +102,7 @@ export default function ListingPage({
     appliedFilters.categories.length +
     appliedFilters.sizes.length +
     appliedFilters.fabrics.length +
+    Number(Boolean(appliedFilters.discount)) +
     Number(priceRangeApplied);
 
   const toggleFilter = (group, value) => {
@@ -147,14 +156,23 @@ export default function ListingPage({
           <h1>
             {initialQuery
               ? "Find your style"
-              : initialCategory
-                ? `${initialCategory} collection`
-                : "Shop all styles"}
+              : appliedFilters.discount
+                ? `${appliedFilters.discount}% off styles`
+                : initialCategory
+                  ? `${initialCategory} collection`
+                  : "Shop all styles"}
           </h1>
           <p>Thoughtful everyday favourites and occasion-ready pieces.</p>
         </div>
         <span className="store-listing-count">{products.length} styles</span>
       </header>
+
+      {products.length > 0 && (
+        <InteractiveRack
+          products={products}
+          addToCart={addToCart}
+        />
+      )}
 
       <div className="store-catalogue">
         {filtersOpen && (

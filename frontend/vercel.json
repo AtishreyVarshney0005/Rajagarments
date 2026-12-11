@@ -9,6 +9,10 @@
       "destination": "https://raja-garments-api.onrender.com/uploads/:path*"
     },
     {
+      "source": "/sitemap.xml",
+      "destination": "https://raja-garments-api.onrender.com/sitemap.xml"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

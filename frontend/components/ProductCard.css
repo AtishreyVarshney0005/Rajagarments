@@ -164,6 +164,25 @@
   color: #000000;
   font-size: 11px;
 }
+.store-product-stock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #567552;
+  font-size: 11px;
+}
+.store-product-stock > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6b9468;
+}
+.store-product-stock.is-out-of-stock {
+  color: #a33b35;
+}
+.store-product-stock.is-out-of-stock > span {
+  background: #b74942;
+}
 .store-product-add {
   display: flex;
   min-height: 42px;
@@ -183,6 +202,12 @@
 .store-product-add.is-added {
   background: #fff;
   color: #000000;
+}
+.store-product-add:disabled {
+  border-color: #b8b2ae;
+  background: #ece9e6;
+  color: #77716d;
+  cursor: not-allowed;
 }
 .store-product-add svg {
   width: 15px;

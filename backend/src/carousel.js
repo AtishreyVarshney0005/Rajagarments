@@ -1,31 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { db, withTransaction } from "./db.js";
+import { imageContentType, imageExtensionFromBuffer } from "./image-utils.js";
 import { removeCarouselImage, saveCarouselImage } from "./storage.js";
 
 const MAX_SLIDES = 8;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = new Set([".jpg", ".png", ".webp", ".gif", ".avif"]);
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function extensionForImage(buffer) {
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return ".jpg";
-  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return ".png";
-  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return ".webp";
-  if (buffer.length >= 6 && ["GIF87a", "GIF89a"].includes(buffer.toString("ascii", 0, 6))) return ".gif";
-  if (buffer.length >= 12 && buffer.toString("ascii", 4, 12).includes("ftypavif")) return ".avif";
-  return "";
-}
-
-function contentTypeForExtension(extension) {
-  return {
-    ".avif": "image/avif",
-    ".gif": "image/gif",
-    ".jpg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-  }[extension];
 }
 
 function normalizeSlide(slide, index, uploadedImages) {
@@ -96,13 +77,13 @@ export async function replaceCarouselSlides(slides, files) {
       if (!file.buffer || file.buffer.length > MAX_IMAGE_BYTES) {
         throw new Error("Carousel images must be no larger than 8 MB each.");
       }
-      const extension = extensionForImage(file.buffer);
-      if (!ALLOWED_EXTENSIONS.has(extension)) {
+      const extension = imageExtensionFromBuffer(file.buffer);
+      if (!extension) {
         throw new Error("Upload a valid JPEG, PNG, WebP, GIF, or AVIF image.");
       }
       const fileName = `${randomUUID()}${extension}`;
       const imagePath = `/uploads/carousel/${fileName}`;
-      await saveCarouselImage(fileName, file.buffer, contentTypeForExtension(extension));
+      await saveCarouselImage(fileName, file.buffer, imageContentType(extension));
       storedFileNames.push(fileName);
       uploadedImages.set(uploadIndex, imagePath);
     }

@@ -2,10 +2,14 @@ import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  CreditCard,
   Headphones,
+  PackageCheck,
   Pause,
   Play,
   RefreshCw,
+  Search,
+  ShoppingBag,
   ShieldCheck,
   Truck,
 } from "lucide-react";
@@ -15,6 +19,7 @@ import kidsCategory from "../assets/shop-by-feature/kids.jpg";
 import newbornCategory from "../assets/shop-by-feature/new-born.jpg";
 import celebrationBanner from "../assets/crousel/C6.jpg";
 import ProductCard from "../components/ProductCard.jsx";
+import { matchesDiscountTier } from "../data.js";
 import { DEFAULT_CAROUSEL_SLIDES } from "../homeCarousel.js";
 import "./HomePage.css";
 
@@ -24,12 +29,36 @@ const categories = [
   { name: "Kids", image: kidsCategory, note: "Little moments, big style" },
   { name: "New Born", image: newbornCategory, note: "Soft beginnings" },
 ];
+const discountTiers = [30, 40, 50, 60];
 
 const shoppingBenefits = [
   { icon: Truck, title: "Free shipping", detail: "On every order" },
   { icon: RefreshCw, title: "Easy returns", detail: "15-day returns" },
   { icon: ShieldCheck, title: "Secure payment", detail: "Shop with confidence" },
   { icon: Headphones, title: "Here to help", detail: "Personal support" },
+];
+
+const orderSteps = [
+  {
+    icon: Search,
+    title: "Browse the collection",
+    detail: "Explore our categories and find a style that feels like you.",
+  },
+  {
+    icon: ShoppingBag,
+    title: "Choose your fit",
+    detail: "Select your size and colour, then add your favourite to the bag.",
+  },
+  {
+    icon: CreditCard,
+    title: "Checkout with ease",
+    detail: "Add your delivery details and choose an available payment option.",
+  },
+  {
+    icon: PackageCheck,
+    title: "Get it delivered",
+    detail: "Place your order and look forward to your new favourite.",
+  },
 ];
 
 export default function HomePage({
@@ -79,6 +108,7 @@ export default function HomePage({
       ).sort((a, b) => b.popularity - a.popularity)[0],
     )
     .filter(Boolean);
+  const discountOffers = discountTiers;
 
   return (
     <main className="store-home-page">
@@ -184,6 +214,38 @@ export default function HomePage({
         ))}
       </section>
 
+      <section className="store-home-discounts" aria-labelledby="store-discounts-heading">
+        <div className="store-home-section-heading">
+          <div>
+            <p className="store-section-eyebrow">MORE STYLE, BETTER VALUE</p>
+            <h2 id="store-discounts-heading">Shop by discount</h2>
+          </div>
+          <p>Find your next favourite at a price you’ll love.</p>
+        </div>
+        <div className="store-discount-grid">
+          {discountOffers.map((offer) => {
+            const count = products.filter((product) => matchesDiscountTier(product, offer)).length;
+            return (
+              <button
+                className="store-discount-card"
+                key={offer}
+                type="button"
+                aria-label={`Shop ${offer}% off styles, ${count} available`}
+                onClick={() => go(`/products?off=${offer}`)}
+              >
+                <span className="store-discount-circle">
+                  <strong>{offer}%</strong>
+                  <small>OFF</small>
+                </span>
+                <span className="store-discount-caption">
+                  {count} {count === 1 ? "style" : "styles"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="store-home-section" aria-labelledby="store-categories-heading">
         <div className="store-home-section-heading">
           <div>
@@ -242,6 +304,26 @@ export default function HomePage({
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="store-home-how-to-order" aria-labelledby="store-order-heading">
+        <div className="store-home-order-heading">
+          <h2 id="store-order-heading">How to order</h2>
+          <p>From finding your favourite to delivery at your door.</p>
+        </div>
+        <div className="store-home-order-grid">
+          {orderSteps.map(({ icon: Icon, title, detail }, index) => (
+            <article className="store-home-order-step" key={title}>
+              <span className="store-home-order-number">{String(index + 1).padStart(2, "0")}</span>
+              <span className="store-home-order-icon"><Icon aria-hidden="true" /></span>
+              <h3>{title}</h3>
+              <p>{detail}</p>
+            </article>
+          ))}
+        </div>
+        <button className="store-home-order-cta" type="button" onClick={() => go("/products?all=1")}>
+          Start shopping <ArrowRight aria-hidden="true" />
+        </button>
       </section>
 
       <section className="store-home-story" aria-labelledby="store-story-heading">

@@ -109,6 +109,7 @@ export const deleteAdminCoupon = (id) => request(`/api/admin/coupons/${id}`, { m
 export const getProductReviews = (productId) => request(`/api/storefront/products/${productId}/reviews`);
 export const getStorefrontCatalog = () => request("/api/storefront/catalog");
 export const getStorefrontCarousel = () => request("/api/storefront/carousel");
+export const getStorefrontAiHangerMedia = () => request("/api/storefront/ai-hanger/media");
 export const getAdminProducts = () => request("/api/admin/products");
 export const getAdminCategories = () => request("/api/admin/categories");
 export const getAdminOrders = () => request("/api/admin/orders");
@@ -118,6 +119,24 @@ export const getAdminCarousel = () => request("/api/admin/carousel");
 
 export const saveAdminProducts = (products) =>
   request("/api/admin/products", { method: "PUT", body: { products } });
+
+export const uploadAdminProductImage = (file) => {
+  const formData = new FormData();
+  formData.append("image", file, file.name || "product-image");
+  return request("/api/admin/products/images", { method: "POST", body: formData, formData: true });
+};
+
+export const uploadAdminProductMedia = (file) => {
+  const formData = new FormData();
+  formData.append("media", file, file.name || "product-media");
+  return request("/api/admin/products/media", { method: "POST", body: formData, formData: true });
+};
+
+export const uploadAdminAiHangerMedia = (file) => {
+  const formData = new FormData();
+  formData.append("media", file, file.name || "ai-hanger-media");
+  return request("/api/admin/ai-hanger/media", { method: "POST", body: formData, formData: true });
+};
 
 export const saveAdminCategories = (categories) =>
   request("/api/admin/categories", { method: "PUT", body: { categories } });

@@ -2,6 +2,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { imageContentType, videoContentType } from "./image-utils.js";
 const backendDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const uploadsDirectory = resolve(backendDirectory, process.env.UPLOADS_PATH || "./uploads");
 const avatarsDirectory = resolve(backendDirectory, process.env.CUSTOMER_AVATARS_PATH || "./private/customer-avatars");
@@ -29,6 +30,11 @@ export async function initializeStorage() {
     name: "carousel",
     public: true,
     fileSizeLimit: 8 * 1024 * 1024
+  }, {
+    id: "products",
+    name: "products",
+    public: true,
+    fileSizeLimit: 25 * 1024 * 1024
   }, {
     id: "customer-avatars",
     name: "customer-avatars",
@@ -114,17 +120,32 @@ export async function readCarouselImage(fileName) {
     }
     throw error;
   }
-  const extension = fileName.slice(fileName.lastIndexOf(".") + 1).toLowerCase();
-  const contentType = {
-    avif: "image/avif",
-    gif: "image/gif",
-    jpg: "image/jpeg",
-    png: "image/png",
-    webp: "image/webp"
-  }[extension] || "application/octet-stream";
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+  return { buffer, contentType: imageContentType(extension) };
+}
+export async function saveProductImage(fileName, buffer, contentType) {
+  if (supabase) return await upload("products", fileName, buffer, contentType);
+  return await saveLocal(join(uploadsDirectory, "products"), fileName, buffer);
+}
+export async function readProductImage(fileName) {
+  if (supabase) return await download("products", fileName);
+  let buffer;
+  try {
+    buffer = await readFile(join(uploadsDirectory, "products", fileName));
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      const missing = new Error("Image not found.");
+      missing.code = "NOT_FOUND";
+      throw missing;
+    }
+    throw error;
+  }
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
   return {
     buffer,
-    contentType
+    contentType: extension === ".mp4" || extension === ".webm"
+      ? videoContentType(extension)
+      : imageContentType(extension),
   };
 }
 export async function saveCustomerAvatar(fileName, buffer, contentType) {

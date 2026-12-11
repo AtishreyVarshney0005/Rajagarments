@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping_address_json TEXT NOT NULL DEFAULT '{}',
   gateway_order_id TEXT UNIQUE,
   gateway_payment_id TEXT UNIQUE,
+  expected_delivery_date TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -218,5 +219,11 @@ CREATE TABLE IF NOT EXISTS carousel_slides (
   alt TEXT NOT NULL,
   metadata_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS storefront_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

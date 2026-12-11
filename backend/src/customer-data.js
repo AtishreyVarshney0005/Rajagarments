@@ -206,6 +206,7 @@ export async function getCustomerOrders(id) {
         paymentMethod: row.payment_method,
         paymentStatus: row.payment_status,
         orderStatus: row.order_status,
+        expectedDeliveryDate: row.expected_delivery_date || "",
         total: row.total,
         discount: row.discount || 0,
         couponCode: row.coupon_code || "",

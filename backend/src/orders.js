@@ -11,6 +11,18 @@ function normalizeText(value, label, maxLength, required = false) {
   return text;
 }
 
+function normalizeDate(value, label) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`${label} must be a valid calendar date.`);
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new Error(`${label} must be a valid calendar date.`);
+  }
+  return value;
+}
+
 async function validateOrder(order) {
   if (!order || typeof order !== "object" || Array.isArray(order)) {
     throw new Error("Each order must be an object.");
@@ -111,6 +123,7 @@ async function validateOrder(order) {
     gatewayPaymentId: normalizeText(order.gatewayPaymentId, "Gateway payment ID", 100),
     shippingAddress: order.shippingAddress && typeof order.shippingAddress === "object" &&
       !Array.isArray(order.shippingAddress) ? order.shippingAddress : null,
+    expectedDeliveryDate: normalizeDate(order.expectedDeliveryDate, "Expected delivery date"),
     createdAt: typeof order.createdAt === "string" && !Number.isNaN(Date.parse(order.createdAt))
       ? new Date(order.createdAt).toISOString()
       : new Date().toISOString(),
@@ -150,6 +163,7 @@ export async function getOrders() {
         couponCode: row.coupon_code || "",
         gatewayOrderId: row.gateway_order_id || "",
         gatewayPaymentId: row.gateway_payment_id || "",
+        expectedDeliveryDate: row.expected_delivery_date || "",
         shippingAddress,
         createdAt: new Date(`${row.created_at.replace(" ", "T")}Z`).toISOString(),
         items: [],
@@ -203,9 +217,10 @@ export async function replaceOrders(orders) {
       INSERT INTO orders(
         id, order_number, customer_name, customer_email, customer_phone, customer_id,
         payment_method, payment_status, order_status, total, discount, coupon_code,
-        shipping_address_json, gateway_order_id, gateway_payment_id, created_at, updated_at
+        shipping_address_json, gateway_order_id, gateway_payment_id, expected_delivery_date,
+        created_at, updated_at
       )
-      VALUES (${orderIdValue}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      VALUES (${orderIdValue}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(order_number) DO UPDATE SET
         customer_name = excluded.customer_name,
         customer_email = excluded.customer_email,
@@ -220,6 +235,7 @@ export async function replaceOrders(orders) {
         shipping_address_json = excluded.shipping_address_json,
         gateway_order_id = excluded.gateway_order_id,
         gateway_payment_id = excluded.gateway_payment_id,
+        expected_delivery_date = excluded.expected_delivery_date,
         created_at = excluded.created_at,
         updated_at = datetime('now')
     `);
@@ -251,6 +267,7 @@ export async function replaceOrders(orders) {
         JSON.stringify(order.shippingAddress || JSON.parse(previous?.shipping_address_json || "{}")),
         order.gatewayOrderId || previous?.gateway_order_id || null,
         order.gatewayPaymentId || previous?.gateway_payment_id || null,
+        order.expectedDeliveryDate,
         order.createdAt.replace("T", " ").replace("Z", ""),
       );
       const saved = (await (db.prepare("SELECT id FROM orders WHERE order_number = ?").get(order.orderNumber)));
@@ -261,12 +278,31 @@ export async function replaceOrders(orders) {
       }
       const prior = previous;
       if (linkedCustomerId && (!prior ||
-          prior.order_status !== order.orderStatus || prior.payment_status !== order.paymentStatus)) {
-        (await (addCustomerNotification(linkedCustomerId, prior ? "order" : "order",
-          prior ? "Order status updated" : "Order placed",
-          prior
-            ? `Order ${order.orderNumber} is now ${order.orderStatus}; payment status is ${order.paymentStatus}.`
-            : `Order ${order.orderNumber} has been added to your order history.`)));
+          prior.order_status !== order.orderStatus ||
+          prior.payment_status !== order.paymentStatus ||
+          prior.expected_delivery_date !== order.expectedDeliveryDate)) {
+        const delivered = prior
+          && prior.order_status !== order.orderStatus
+          && order.orderStatus === "Delivered";
+        const deliveryDateChanged = prior
+          && prior.expected_delivery_date !== order.expectedDeliveryDate;
+        (await (addCustomerNotification(linkedCustomerId, "order",
+          delivered
+            ? "Order delivered"
+            : deliveryDateChanged
+              ? "Expected delivery updated"
+              : prior
+                ? "Order status updated"
+                : "Order placed",
+          delivered
+            ? `Your order ${order.orderNumber} has been delivered. We hope you enjoy it.`
+            : deliveryDateChanged
+              ? order.expectedDeliveryDate
+                ? `Your order ${order.orderNumber} is expected to arrive by ${order.expectedDeliveryDate}.`
+                : `The expected delivery date for order ${order.orderNumber} is being updated.`
+              : prior
+                ? `Order ${order.orderNumber} is now ${order.orderStatus}; payment status is ${order.paymentStatus}.`
+                : `Order ${order.orderNumber} has been added to your order history.`)));
       }
     }
   })));

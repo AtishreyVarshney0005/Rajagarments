@@ -42,6 +42,11 @@ async function getCoupon(code, subtotal) {
 
 export async function createCustomerCheckout(customerId, input) {
   const id = Number(customerId);
+  if (input?.paymentMethod !== undefined &&
+      !["Razorpay", "COD"].includes(input.paymentMethod)) {
+    throw checkoutError("Choose a supported payment method.");
+  }
+  const paymentMethod = input?.paymentMethod === "COD" ? "COD" : "Razorpay";
   if (!Number.isSafeInteger(id) || id < 1) throw checkoutError("Customer session is invalid.", "UNAUTHENTICATED", 401);
   if (!Array.isArray(input?.items) || input.items.length < 1 || input.items.length > 30) {
     throw checkoutError("Your cart is empty or contains too many items.");
@@ -88,14 +93,17 @@ export async function createCustomerCheckout(customerId, input) {
   const coupon = (await (getCoupon(input.couponCode, subtotal)));
   const total = subtotal - coupon.discount;
   const orderNumber = makeOrderNumber();
-  const receipt = orderNumber.replace(/[^A-Z0-9]/g, "").slice(0, 40);
-  const gatewayOrder = await createRazorpayOrder({
-    amount: total * 100,
-    receipt,
-    notes: { order_number: orderNumber, customer_id: String(id) },
-  });
-  if (!gatewayOrder?.id || gatewayOrder.amount !== total * 100 || gatewayOrder.currency !== "INR") {
-    throw checkoutError("Razorpay returned an invalid order response.", "PAYMENT_PROVIDER_ERROR", 502);
+  let gatewayOrder = null;
+  if (paymentMethod === "Razorpay") {
+    const receipt = orderNumber.replace(/[^A-Z0-9]/g, "").slice(0, 40);
+    gatewayOrder = await createRazorpayOrder({
+      amount: total * 100,
+      receipt,
+      notes: { order_number: orderNumber, customer_id: String(id) },
+    });
+    if (!gatewayOrder?.id || gatewayOrder.amount !== total * 100 || gatewayOrder.currency !== "INR") {
+      throw checkoutError("Razorpay returned an invalid order response.", "PAYMENT_PROVIDER_ERROR", 502);
+    }
   }
 
   const addressSnapshot = {
@@ -114,9 +122,10 @@ export async function createCustomerCheckout(customerId, input) {
         order_number, customer_name, customer_email, customer_phone, customer_id,
         payment_method, payment_status, order_status, total, discount, coupon_code,
         shipping_address_json, gateway_order_id
-      ) VALUES (?, ?, ?, ?, ?, 'Razorpay', 'Pending', 'New', ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, 'Pending', 'New', ?, ?, ?, ?, ?)
     `).run(orderNumber, address.full_name || account.name, account.email, address.phone || account.phone,
-      id, total, coupon.discount, coupon.code || null, JSON.stringify(addressSnapshot), gatewayOrder.id)));
+      id, paymentMethod, total, coupon.discount, coupon.code || null,
+      JSON.stringify(addressSnapshot), gatewayOrder?.id || null)));
     const orderId = Number(result.lastInsertRowid);
     const insertItem = db.prepare(`
       INSERT INTO order_items(order_id, product_id, product_name, quantity, unit_price, size, color)
@@ -126,16 +135,37 @@ export async function createCustomerCheckout(customerId, input) {
       await insertItem.run(orderId, item.productId, item.productName,
         item.quantity, item.unitPrice, item.size, item.color);
     }
-    (await (db.prepare(`
-      INSERT INTO payment_transactions(order_number, provider, provider_order_id, amount, status)
-      VALUES (?, 'Razorpay', ?, ?, 'created')
-    `).run(orderNumber, gatewayOrder.id, total * 100)));
-    (await (addCustomerNotification(id, "payment", "Payment started",
-      `Payment for order ${orderNumber} is waiting for confirmation.`)));
+    if (gatewayOrder) {
+      (await (db.prepare(`
+        INSERT INTO payment_transactions(order_number, provider, provider_order_id, amount, status)
+        VALUES (?, 'Razorpay', ?, ?, 'created')
+      `).run(orderNumber, gatewayOrder.id, total * 100)));
+      (await (addCustomerNotification(id, "payment", "Payment started",
+        `Payment for order ${orderNumber} is waiting for confirmation.`)));
+    } else {
+      const updateStock = db.prepare(`
+        UPDATE products SET stock = stock - ?, updated_at = datetime('now')
+        WHERE id = ? AND stock IS NOT NULL AND stock >= ?
+      `);
+      for (const line of catalogItems) {
+        const product = (await (db.prepare("SELECT stock FROM products WHERE id = ?").get(line.productId)));
+        if (product.stock !== null) {
+          const result = (await (updateStock.run(line.quantity, line.productId, line.quantity)));
+          if (result.changes !== 1) throw checkoutError(`${line.productName} does not have enough stock.`);
+        }
+      }
+      if (coupon.code) {
+        (await (db.prepare("UPDATE coupons SET uses_count = uses_count + 1 WHERE lower(code) = lower(?)").run(coupon.code)));
+      }
+      (await (addCustomerNotification(id, "order", "Order placed",
+        `Your cash on delivery order ${orderNumber} has been placed.`)));
+    }
   })));
 
+  if (!gatewayOrder) return { orderNumber, paymentMethod, customer: { name: account.name } };
   return {
     orderNumber,
+    paymentMethod,
     razorpayOrderId: gatewayOrder.id,
     amount: gatewayOrder.amount,
     currency: gatewayOrder.currency,
@@ -265,7 +295,7 @@ export async function handleRazorpayWebhook(event) {
 export async function cancelAndRefundCustomerOrder(customerId, orderNumber) {
   const id = Number(customerId);
   const order = (await (db.prepare(`
-    SELECT id, order_number, order_status, payment_status, gateway_payment_id, total
+    SELECT id, order_number, order_status, payment_status, payment_method, gateway_payment_id, total
     FROM orders WHERE order_number = ? AND customer_id = ?
   `).get(orderNumber, id)));
   if (!order) throw checkoutError("Order not found.", "NOT_FOUND", 404);
@@ -300,6 +330,16 @@ export async function cancelAndRefundCustomerOrder(customerId, orderNumber) {
       (await (db.prepare(`
         UPDATE orders SET order_status = 'Cancelled', updated_at = datetime('now') WHERE id = ?
       `).run(order.id)));
+      if (order.payment_method === "COD") {
+        const lines = (await (db.prepare(
+          "SELECT product_id, quantity FROM order_items WHERE order_id = ? AND product_id IS NOT NULL",
+        ).all(order.id)));
+        const restoreStock = db.prepare(`
+          UPDATE products SET stock = stock + ?, updated_at = datetime('now')
+          WHERE id = ? AND stock IS NOT NULL
+        `);
+        for (const line of lines) await restoreStock.run(line.quantity, line.product_id);
+      }
       (await (addCustomerNotification(id, "order", "Order cancelled", `Order ${order.order_number} was cancelled.`)));
     })));
   }

@@ -57,10 +57,25 @@
   font-size: 13px;
 }
 .store-catalogue {
+  position: relative;
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
   align-items: start;
   gap: clamp(26px, 4vw, 56px);
+  margin-top: clamp(28px, 4vw, 48px);
+  padding-top: clamp(22px, 3vw, 36px);
+  border-top: 1px solid #e8dfd3;
+}
+.store-catalogue::before {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 68px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c9b58e, #a48a60);
+  content: "";
+  transform: translateX(-50%);
 }
 .store-filter-sidebar {
   position: sticky;

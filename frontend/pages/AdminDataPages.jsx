@@ -1,6 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  CircleAlert,
   Eye,
   LifeBuoy,
   Plus,
@@ -12,10 +11,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { inr } from "../data.js";
+import { inr, paymentStatusLabel } from "../data.js";
 
 const PAYMENT_STATUSES = ["Pending", "Paid", "Failed", "Refunded"];
 const ORDER_STATUSES = ["New", "Processing", "Shipped", "Delivered", "Cancelled"];
+const orderStatusLabel = (status) => status === "Shipped" ? "On the way" : status;
 
 function OrderDialog({ order, products, onClose, onSave }) {
   const initialProduct = products.find((product) => product.id === order?.productId) || products[0];
@@ -130,7 +130,7 @@ function OrderDialog({ order, products, onClose, onSave }) {
             </label>
             <label>Order status
               <select name="orderStatus" defaultValue={order?.orderStatus || "New"}>
-                {ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}
+                {ORDER_STATUSES.map((status) => <option key={status} value={status}>{orderStatusLabel(status)}</option>)}
               </select>
             </label>
           </div>
@@ -145,12 +145,157 @@ function OrderDialog({ order, products, onClose, onSave }) {
   );
 }
 
+function OrderBillDialog({ order, onClose }) {
+  const billItems = order.items?.length
+    ? order.items
+    : order.productName
+      ? [{ productName: order.productName, quantity: order.quantity || 1, unitPrice: order.unitPrice || 0 }]
+      : [];
+  const subtotal = billItems.reduce(
+    (sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1),
+    0,
+  );
+  const discount = Number(order.discount || 0);
+  const isCod = /^(cod|cash on delivery)$/i.test(String(order.paymentMethod || "").trim());
+  const address = order.shippingAddress || {};
+  const addressLine = [
+    address.addressLine1,
+    address.addressLine2,
+    address.city,
+    address.state,
+    address.postalCode,
+    address.country,
+  ].filter(Boolean).join(", ");
+
+  return (
+    <div className="admin-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="admin-product-modal admin-bill-modal" role="dialog" aria-modal="true" aria-labelledby="admin-bill-title">
+        <div className="admin-modal-heading">
+          <div>
+            <span className="admin-overline">CUSTOMER BILL</span>
+            <h2 id="admin-bill-title">Order {order.orderNumber}</h2>
+          </div>
+          <button type="button" className="admin-icon-button" aria-label="Close bill" onClick={onClose}><X size={20} /></button>
+        </div>
+        <div className="admin-bill-customer">
+          <strong>{order.customerName}</strong>
+          <span>{order.customerEmail || order.customerPhone || "No contact details"}</span>
+          {addressLine && <span>{addressLine}</span>}
+        </div>
+        <div className="admin-bill-table-wrap">
+          <table className="admin-bill-table">
+            <thead><tr><th>ITEM</th><th>QTY</th><th>PRICE</th><th>AMOUNT</th></tr></thead>
+            <tbody>
+              {billItems.map((item, index) => {
+                const quantity = Number(item.quantity || 1);
+                const unitPrice = Number(item.unitPrice || 0);
+                return (
+                  <tr key={`${item.productId || item.productName}-${index}`}>
+                    <td>{item.productName}{item.size ? ` · ${item.size}` : ""}{item.color ? ` · ${item.color}` : ""}</td>
+                    <td>{quantity}</td>
+                    <td>{inr(unitPrice)}</td>
+                    <td>{inr(unitPrice * quantity)}</td>
+                  </tr>
+                );
+              })}
+              {!billItems.length && <tr><td colSpan="4">No item details available.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <dl className="admin-bill-totals">
+          <div><dt>Subtotal</dt><dd>{inr(subtotal)}</dd></div>
+          {order.couponCode && <div><dt>Coupon · {order.couponCode}</dt><dd>−{inr(discount)}</dd></div>}
+          {!order.couponCode && discount > 0 && <div><dt>Discount</dt><dd>−{inr(discount)}</dd></div>}
+          <div className="admin-bill-grand-total"><dt>Total</dt><dd>{inr(order.total)}</dd></div>
+        </dl>
+        <div className="admin-bill-payment">
+          <span>Payment: <strong>{isCod ? "Cash on Delivery" : order.paymentMethod || "—"}</strong></span>
+          <span>Status: <strong>{paymentStatusLabel(order)}</strong>{isCod ? " · Due at delivery" : ""}</span>
+        </div>
+        <div className="admin-modal-actions">
+          <button type="button" className="admin-primary-button" onClick={onClose}>Close bill</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function OrderStatusControl({ order, onSave, saving, updating }) {
+  const [status, setStatus] = useState(order.orderStatus || "New");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setStatus(order.orderStatus || "New");
+    setError("");
+  }, [order.orderStatus]);
+
+  const save = async () => {
+    setError("");
+    try {
+      await onSave(order, status);
+    } catch (saveError) {
+      setError(saveError.message || "Status could not be updated.");
+    }
+  };
+
+  return (
+    <div className="admin-order-status-control">
+      <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label={`Order status for ${order.orderNumber}`} disabled={saving}>
+        {ORDER_STATUSES.map((option) => <option value={option} key={option}>{orderStatusLabel(option)}</option>)}
+      </select>
+      <button type="button" onClick={save} disabled={saving || status === order.orderStatus}>
+        {updating ? "Saving..." : "Update status"}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
+function DeliveryDateControl({ order, onSave, saving, updating }) {
+  const [date, setDate] = useState(order.expectedDeliveryDate || "");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setDate(order.expectedDeliveryDate || "");
+    setError("");
+  }, [order.expectedDeliveryDate]);
+
+  const save = async () => {
+    setError("");
+    try {
+      await onSave(order, date);
+    } catch (saveError) {
+      setError(saveError.message || "Expected delivery date could not be saved.");
+    }
+  };
+
+  return (
+    <div className="admin-order-status-control admin-delivery-date-control">
+      <input
+        type="date"
+        value={date}
+        onChange={(event) => setDate(event.target.value)}
+        aria-label={`Expected delivery date for ${order.orderNumber}`}
+        disabled={saving}
+      />
+      <button type="button" onClick={save} disabled={saving || date === (order.expectedDeliveryDate || "")}>
+        {updating ? "Saving..." : "Save date"}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
 export function OrdersManager({ orders, products, onOrdersChange }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [editingOrder, setEditingOrder] = useState(null);
+  const [billOrder, setBillOrder] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [savingOrderUpdate, setSavingOrderUpdate] = useState(null);
   const filteredOrders = useMemo(() => {
     const term = query.trim().toLowerCase();
     return [...orders]
@@ -184,43 +329,75 @@ export function OrdersManager({ orders, products, onOrdersChange }) {
     }
   };
 
+  const updateOrderStatus = async (order, orderStatus) => {
+    setSavingOrderUpdate({ orderId: order.id, type: "status" });
+    try {
+      await onOrdersChange(orders.map((item) => item.id === order.id ? { ...item, orderStatus } : item));
+      setNotice(`Order ${order.orderNumber} status updated to ${orderStatusLabel(orderStatus)}.`);
+    } finally {
+      setSavingOrderUpdate(null);
+    }
+  };
+
+  const updateExpectedDeliveryDate = async (order, expectedDeliveryDate) => {
+    setSavingOrderUpdate({ orderId: order.id, type: "delivery-date" });
+    try {
+      await onOrdersChange(orders.map((item) => item.id === order.id
+        ? { ...item, expectedDeliveryDate }
+        : item));
+      setNotice(expectedDeliveryDate
+        ? `Expected delivery date saved for ${order.orderNumber}.`
+        : `Expected delivery date cleared for ${order.orderNumber}.`);
+    } finally {
+      setSavingOrderUpdate(null);
+    }
+  };
+
   return (
     <section className="admin-data-page">
       <div className="admin-page-heading">
-        <div><span className="admin-overline">CUSTOMER FULFILMENT</span><h1>Orders<span>.</span></h1><p>Add and track orders entered by the store owner.</p></div>
+        <div><span className="admin-overline">CUSTOMER FULFILMENT</span><h1>Order management<span>.</span></h1><p>Update order status and choose each customer’s expected delivery date.</p></div>
         <button type="button" className="admin-primary-button" onClick={() => { setEditingOrder(null); setDialogOpen(true); }} disabled={!products.length}><Plus size={19} /> Add order</button>
       </div>
-      <div className="admin-local-note"><CircleAlert size={18} /><span>Store-entered orders and Razorpay checkout orders are stored here; customer status and payment records synchronize from the backend.</span></div>
       {notice && <div className="admin-notice" role="status">{notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={17} /></button></div>}
       <section className="admin-panel admin-data-panel">
         <div className="admin-products-toolbar">
           <label className="admin-search"><Search size={18} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search order or customer..." aria-label="Search orders and customers" /></label>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by order status">
-            <option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}
+            <option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status} value={status}>{orderStatusLabel(status)}</option>)}
           </select>
           <span className="admin-results-count">{filteredOrders.length} of {orders.length} orders</span>
         </div>
         <div className="admin-table-scroll">
           <table className="admin-product-table admin-orders-table">
-            <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>TOTAL</th><th>PAYMENT</th><th>FULFILMENT</th><th>DATE</th><th><span className="admin-visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>TOTAL</th><th>PAYMENT</th><th>ORDER STATUS</th><th>EXPECTED DELIVERY</th><th>ORDER DATE</th><th><span className="admin-visually-hidden">Actions</span></th></tr></thead>
             <tbody>
-              {filteredOrders.map((order) => (
-                <tr key={order.id}>
-                  <td><strong>{order.orderNumber}</strong><small className="admin-order-product">{(order.items || []).map((item) => `${item.quantity} × ${item.productName}`).join(" · ") || `${order.quantity} × ${order.productName}`}</small></td>
-                  <td><strong>{order.customerName}</strong><small className="admin-order-customer">{order.customerEmail || order.customerPhone}</small>{order.shippingAddress?.addressLine1 && <small className="admin-order-customer">{[order.shippingAddress.addressLine1, order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.postalCode].filter(Boolean).join(", ")}</small>}</td>
-                  <td><strong>{inr(order.total)}</strong></td>
-                  <td><span className={`admin-data-status status-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td>
-                  <td><span className="admin-category-pill">{order.orderStatus}</span></td>
-                  <td>{new Date(order.createdAt).toLocaleDateString()}</td>
-                  <td><div className="admin-row-actions"><button type="button" onClick={() => { setEditingOrder(order); setDialogOpen(true); }}>Edit</button><button type="button" aria-label={`Delete ${order.orderNumber}`} onClick={() => deleteOrder(order)}>Delete</button></div></td>
-                </tr>
-              ))}
-              {!filteredOrders.length && <tr><td colSpan="7"><div className="admin-no-results"><ShoppingBag size={23} /><b>{orders.length ? "No matching orders" : "No orders yet"}</b><span>{orders.length ? "Change your search or status filter." : "Use Add order to enter an owner-managed order."}</span></div></td></tr>}
+              {filteredOrders.map((order) => {
+                const paymentStatus = paymentStatusLabel(order);
+                return (
+                  <tr key={order.id}>
+                    <td>
+                      <strong>{order.orderNumber}</strong>
+                      <small className="admin-order-product">{(order.items || []).map((item) => `${item.quantity} × ${item.productName}`).join(" · ") || `${order.quantity} × ${order.productName}`}</small>
+                      {order.couponCode && <small className="admin-order-coupon">Coupon {order.couponCode} · {inr(order.discount || 0)} off</small>}
+                    </td>
+                    <td><strong>{order.customerName}</strong><small className="admin-order-customer">{order.customerEmail || order.customerPhone}</small>{order.shippingAddress?.addressLine1 && <small className="admin-order-customer">{[order.shippingAddress.addressLine1, order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.postalCode].filter(Boolean).join(", ")}</small>}</td>
+                    <td><strong>{inr(order.total)}</strong></td>
+                    <td><span className={`admin-data-status status-${paymentStatus.toLowerCase()}`}>{paymentStatus}</span></td>
+                    <td><OrderStatusControl order={order} onSave={updateOrderStatus} saving={savingOrderUpdate !== null} updating={savingOrderUpdate?.orderId === order.id && savingOrderUpdate.type === "status"} /></td>
+                    <td><DeliveryDateControl order={order} onSave={updateExpectedDeliveryDate} saving={savingOrderUpdate !== null} updating={savingOrderUpdate?.orderId === order.id && savingOrderUpdate.type === "delivery-date"} /></td>
+                    <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                    <td><div className="admin-row-actions"><button type="button" onClick={() => setBillOrder(order)}>Bill</button><button type="button" onClick={() => { setEditingOrder(order); setDialogOpen(true); }}>Edit</button><button type="button" aria-label={`Delete ${order.orderNumber}`} onClick={() => deleteOrder(order)}>Delete</button></div></td>
+                  </tr>
+                );
+              })}
+              {!filteredOrders.length && <tr><td colSpan="8"><div className="admin-no-results"><ShoppingBag size={23} /><b>{orders.length ? "No matching orders" : "No orders yet"}</b><span>{orders.length ? "Change your search or status filter." : "Use Add order to enter an owner-managed order."}</span></div></td></tr>}
             </tbody>
           </table>
         </div>
       </section>
       {dialogOpen && <OrderDialog key={editingOrder?.id || "new-order"} order={editingOrder} products={products} onClose={() => { setDialogOpen(false); setEditingOrder(null); }} onSave={saveOrder} />}
+      {billOrder && <OrderBillDialog order={billOrder} onClose={() => setBillOrder(null)} />}
     </section>
   );
 }
@@ -314,7 +491,6 @@ export function CategoriesManager({ categories, products, onCategoriesChange }) 
       <div className="admin-page-heading">
         <div><span className="admin-overline">PRODUCT ORGANIZATION</span><h1>Categories<span>.</span></h1><p>Manage the categories available to products.</p></div>
       </div>
-      <div className="admin-local-note"><CircleAlert size={18} /><span>Categories are saved in the backend. Categories assigned to products cannot be deleted until those products are moved.</span></div>
       {notice && <div className="admin-notice" role="status">{notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={17} /></button></div>}
       <section className="admin-panel admin-category-manager">
         <form className="admin-category-form" onSubmit={addCategory}>
@@ -424,11 +600,35 @@ const EMPTY_COUPON = {
   active: true,
 };
 
+function dateInputValue(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function CouponsManager({ coupons, onSave, onDelete }) {
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const [startsAt, setStartsAt] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const today = dateInputValue();
+  const startDateMinimum = editing?.startsAt && editing.startsAt < today
+    ? editing.startsAt
+    : today;
+  const expiryDateMinimum = startsAt > today
+    ? startsAt
+    : editing?.expiresAt && editing.expiresAt < today
+      ? editing.expiresAt
+      : today;
+
+  useEffect(() => {
+    setStartsAt(editing?.startsAt?.slice(0, 10) || "");
+    setExpiresAt(editing?.expiresAt?.slice(0, 10) || "");
+  }, [editing]);
+
   const submit = async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -438,8 +638,8 @@ export function CouponsManager({ coupons, onSave, onDelete }) {
       discountType: String(form.get("discountType") || "percent"),
       discountValue: Number(form.get("discountValue")),
       minimumOrder: Number(form.get("minimumOrder") || 0),
-      startsAt: String(form.get("startsAt") || ""),
-      expiresAt: String(form.get("expiresAt") || ""),
+      startsAt,
+      expiresAt,
       maxUses: String(form.get("maxUses") || ""),
       active: form.get("active") === "on",
     };
@@ -477,8 +677,30 @@ export function CouponsManager({ coupons, onSave, onDelete }) {
             <label>Minimum order (₹)<input name="minimumOrder" type="number" min="0" defaultValue={editing?.minimumOrder ?? 0} /></label>
           </div>
           <div className="admin-form-row">
-            <label>Starts<input name="startsAt" type="date" defaultValue={editing?.startsAt || ""} /></label>
-            <label>Expires<input name="expiresAt" type="date" defaultValue={editing?.expiresAt || ""} /></label>
+            <label>Starts
+              <input
+                className="admin-coupon-date-input"
+                name="startsAt"
+                type="date"
+                value={startsAt}
+                min={startDateMinimum}
+                onChange={(event) => {
+                  const nextStartDate = event.target.value;
+                  setStartsAt(nextStartDate);
+                  if (nextStartDate && expiresAt && expiresAt < nextStartDate) setExpiresAt(nextStartDate);
+                }}
+              />
+            </label>
+            <label>Expires
+              <input
+                className="admin-coupon-date-input"
+                name="expiresAt"
+                type="date"
+                value={expiresAt}
+                min={expiryDateMinimum}
+                onChange={(event) => setExpiresAt(event.target.value)}
+              />
+            </label>
             <label>Maximum uses<input name="maxUses" type="number" min="1" defaultValue={editing?.maxUses ?? ""} placeholder="Unlimited" /></label>
           </div>
           <label className="admin-coupon-active"><input name="active" type="checkbox" defaultChecked={editing?.active ?? true} /> Active</label>

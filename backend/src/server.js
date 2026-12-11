@@ -63,7 +63,10 @@ import {
   replaceCategories,
   replaceProducts,
   seedCatalog,
+  uploadAdminProductImage,
+  uploadAdminProductMedia,
 } from "./catalog.js";
+import { getAiHangerMedia, uploadAdminAiHangerMedia } from "./hanger-media.js";
 import {
   getCarouselSlides,
   replaceCarouselSlides,
@@ -75,7 +78,7 @@ import {
   getOrders,
   replaceOrders,
 } from "./orders.js";
-import { initializeStorage, readCarouselImage, usesRemoteStorage } from "./storage.js";
+import { initializeStorage, readCarouselImage, readProductImage, usesRemoteStorage } from "./storage.js";
 
 const serverDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.env.PORT || 3001);
@@ -97,7 +100,7 @@ await initializeStorage();
 const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 8, fields: 1, parts: 9 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 8, fields: 1, parts: 9 },
 });
 
 app.disable("x-powered-by");
@@ -264,6 +267,11 @@ app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, async (req
     address.fullName, address.phone, address.addressLine1, address.addressLine2,
     address.city, address.state, address.postalCode, address.country,
   ].filter(Boolean).map(escapeHtml).join("<br>");
+  const isCashOnDelivery = ["cod", "cashondelivery"].includes(
+    String(order.paymentMethod || "").toLowerCase().replace(/[^a-z]/g, ""),
+  );
+  const paymentLabel = isCashOnDelivery ? "COD" : order.paymentStatus;
+  const totalLabel = isCashOnDelivery ? "Total due" : "Total paid";
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Invoice ${escapeHtml(order.orderNumber)}</title>
     <style>body{font:15px Arial,sans-serif;max-width:760px;margin:40px auto;color:#292522}h1{color:#765637}
     table{border-collapse:collapse;width:100%;margin:24px 0}th,td{border-bottom:1px solid #ddd;padding:12px;text-align:left}
@@ -272,7 +280,7 @@ app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, async (req
     <p>Order date: ${escapeHtml(new Date(order.createdAt).toLocaleDateString("en-IN"))}</p>
     <h2>Delivery details</h2><p>${delivery || "Manual order"}</p><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
     <tbody>${lines}</tbody></table>${order.discount ? `<p>Discount: -₹${order.discount} (${escapeHtml(order.couponCode)})</p>` : ""}
-    <p class="total">Total paid: ₹${order.total}</p><p>Payment status: ${escapeHtml(order.paymentStatus)}</p></html>`;
+    <p class="total">${totalLabel}: ₹${order.total}</p><p>Payment: ${escapeHtml(paymentLabel)}</p></html>`;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.setHeader("Content-Disposition", `attachment; filename="${order.orderNumber}-invoice.html"`);
   response.send(html);
@@ -282,8 +290,36 @@ app.get("/api/storefront/catalog", async (request, response) => {
   response.json({ products: (await (getProducts())), categories: (await (getCategories())).map((category) => category.name) });
 });
 app.get("/api/storefront/carousel", async (request, response) => response.json((await (getCarouselSlides()))));
+app.get("/api/storefront/ai-hanger/media", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.json({ media: await getAiHangerMedia() });
+});
 app.get("/api/storefront/products/:id/reviews", async (request, response) =>
   response.json((await (getPublicProductReviews(request.params.id)))));
+app.get("/sitemap.xml", async (request, response, next) => {
+  try {
+    const products = await getProducts();
+    const locations = [
+      `${appOrigin}/`,
+      `${appOrigin}/products`,
+      ...products
+        .filter((product) => Number.isSafeInteger(Number(product.id)) && Number(product.id) > 0)
+        .map((product) => `${appOrigin}/products/${Number(product.id)}`),
+    ];
+    const escapeXml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&apos;",
+    }[character]));
+    const entries = locations.map((location) => `  <url><loc>${escapeXml(location)}</loc></url>`).join("\n");
+    response.setHeader("Content-Type", "application/xml; charset=utf-8");
+    response.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>`);
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/admin/bootstrap", requireOwner, async (request, response) => {
   response.json({ complete: (await (db.prepare("SELECT COUNT(*) AS count FROM products").get())).count > 0 });
@@ -305,6 +341,30 @@ app.post("/api/admin/bootstrap", requireOwner, async (request, response) => {
 });
 
 app.get("/api/admin/products", requireOwner, async (request, response) => response.json((await (getProducts()))));
+app.post("/api/admin/products/images", requireOwner, upload.single("image"), async (request, response, next) => {
+  try {
+    if (!request.file) return response.status(400).json({ error: "Choose a product image to upload." });
+    return response.status(201).json(await uploadAdminProductImage(request.file));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.post("/api/admin/products/media", requireOwner, upload.single("media"), async (request, response, next) => {
+  try {
+    if (!request.file) return response.status(400).json({ error: "Choose a product image or video to upload." });
+    return response.status(201).json(await uploadAdminProductMedia(request.file));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.post("/api/admin/ai-hanger/media", requireOwner, upload.single("media"), async (request, response, next) => {
+  try {
+    if (!request.file) return response.status(400).json({ error: "Choose a GIF, MP4, or WebM animation to upload." });
+    return response.status(201).json(await uploadAdminAiHangerMedia(request.file));
+  } catch (error) {
+    return next(error);
+  }
+});
 app.put("/api/admin/products", requireOwner, async (request, response) => {
   response.json((await (replaceProducts(request.body?.products))));
 });
@@ -365,6 +425,21 @@ app.get("/uploads/carousel/:fileName", async (request, response, next) => {
   }
 });
 
+app.get("/uploads/products/:fileName", async (request, response, next) => {
+  const { fileName } = request.params;
+  if (!/^[a-f0-9-]{36}\.(jpg|png|webp|avif|mp4|webm)$/i.test(fileName)) {
+    return response.status(404).json({ error: "Product media not found." });
+  }
+  try {
+    const image = await readProductImage(fileName);
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    return response.type(image.contentType).send(image.buffer);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 if (!usesRemoteStorage) {
   const uploadsDirectory = resolve(serverDirectory, process.env.UPLOADS_PATH || "./uploads");
   await mkdir(uploadsDirectory, { recursive: true });
@@ -382,8 +457,8 @@ app.use((error, request, response, next) => {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     return response.status(status).json({
       error: error.code === "LIMIT_FILE_SIZE"
-        ? "Carousel images must be no larger than 8 MB each."
-        : "Carousel upload exceeds the allowed file or field limit.",
+        ? "Uploaded product or carousel media exceeds the allowed size (25 MB for video, 8 MB for images)."
+        : "Media upload exceeds the allowed file or field limit.",
     });
   }
   if (error instanceof SyntaxError && error.status === 400 && "body" in error) {

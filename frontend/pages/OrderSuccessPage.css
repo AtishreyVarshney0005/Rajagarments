@@ -1,0 +1,127 @@
+.order-success-page {
+  display: grid;
+  min-height: 70vh;
+  max-width: none;
+  padding: 54px 18px 72px;
+  place-items: center;
+  background: #faf9f7;
+}
+.order-success-card {
+  width: min(620px, 100%);
+  padding: clamp(26px, 6vw, 52px);
+  border: 1px solid #e8e5df;
+  background: #fff;
+  box-shadow: 0 18px 55px rgba(27, 24, 19, .07);
+  text-align: center;
+}
+.order-success-icon {
+  display: inline-grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  border: 1px solid #cbd9c9;
+  border-radius: 50%;
+  background: #f0f5ef;
+  color: #355b3d;
+}
+.order-success-icon.is-unconfirmed {
+  border-color: #e4dccb;
+  background: #f8f5ed;
+  color: #806b43;
+}
+.order-success-eyebrow {
+  margin: 22px 0 10px;
+  color: #776b5a;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .2em;
+}
+.order-success-card h1 {
+  margin: 0;
+  color: #171715;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(30px, 5vw, 42px);
+  font-weight: 500;
+  line-height: 1.15;
+}
+.order-success-message {
+  max-width: 430px;
+  margin: 14px auto 24px;
+  color: #6d6d66;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.order-success-reference {
+  display: grid;
+  gap: 7px;
+  margin: 0 auto 14px;
+  padding: 15px;
+  border: 1px dashed #d9d4c8;
+  background: #fbfaf7;
+}
+.order-success-reference span {
+  color: #7a7467;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+.order-success-reference strong {
+  color: #22221f;
+  font-size: 16px;
+  letter-spacing: .06em;
+}
+.order-success-payment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 26px;
+  color: #373831;
+}
+.order-success-payment > span {
+  display: grid;
+  gap: 3px;
+  color: #79796f;
+  font-size: 10px;
+  text-align: left;
+}
+.order-success-payment strong {
+  color: #24241f;
+  font-size: 12px;
+}
+.order-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.order-success-actions button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 16px;
+  border: 1px solid #171715;
+  font-size: 12px;
+  font-weight: 600;
+}
+.order-success-primary {
+  background: #171715;
+  color: #fff;
+}
+.order-success-primary:hover {
+  background: #33332f;
+}
+.order-success-secondary {
+  background: #fff;
+  color: #24241f;
+}
+.order-success-secondary:hover {
+  background: #f5f4f0;
+}
+@media (max-width: 480px) {
+  .order-success-actions {
+    display: grid;
+  }
+}
