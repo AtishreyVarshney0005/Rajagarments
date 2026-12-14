@@ -123,6 +123,42 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     assert.equal(bootstrap.products.length, 1);
     assert.equal(bootstrap.carousel.length, 1);
 
+    const createProductResponse = await fetch(`${baseUrl}/api/admin/products`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({
+        name: "Quick save product",
+        category: "Men",
+        price: 1200,
+        mrp: 1400,
+      }),
+    });
+    assert.equal(createProductResponse.status, 201);
+    const createdProduct = await createProductResponse.json();
+    assert.ok(Number.isInteger(createdProduct.id));
+
+    const updateProductResponse = await fetch(`${baseUrl}/api/admin/products/${createdProduct.id}`, {
+      method: "PUT",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({ ...createdProduct, name: "Quick save product updated" }),
+    });
+    assert.equal(updateProductResponse.status, 200);
+    assert.equal((await updateProductResponse.json()).name, "Quick save product updated");
+    const savedProducts = await (await fetch(`${baseUrl}/api/admin/products`, {
+      headers: { Cookie: ownerCookie },
+    })).json();
+    assert.equal(savedProducts.length, 2);
+
     const customerCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
     const customerAnonymousCookie = customerCsrfResponse.headers.get("set-cookie").split(";")[0];
     const { csrfToken: customerCsrfToken } = await customerCsrfResponse.json();
@@ -216,11 +252,60 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     assert.equal((await publicCatalog.json()).products[0].name, "Test shirt");
 
     const defaultHangerMedia = await fetch(`${baseUrl}/api/storefront/ai-hanger/media`);
-    assert.deepEqual(await defaultHangerMedia.json(), { media: null });
+    assert.deepEqual(await defaultHangerMedia.json(), { media: [] });
+    const unauthenticatedCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
+    const unauthenticatedCookie = unauthenticatedCsrfResponse.headers.get("set-cookie").split(";")[0];
+    const { csrfToken: unauthenticatedCsrfToken } = await unauthenticatedCsrfResponse.json();
     const unauthenticatedHangerUpload = await fetch(`${baseUrl}/api/admin/ai-hanger/media`, {
       method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: unauthenticatedCookie,
+        "X-CSRF-Token": unauthenticatedCsrfToken,
+      },
     });
     assert.equal(unauthenticatedHangerUpload.status, 401);
+
+    const hangerGif = Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
+    const hangerForm = new FormData();
+    hangerForm.append("media", new Blob([hangerGif], { type: "image/gif" }), "hanger-one.gif");
+    hangerForm.append("media", new Blob([hangerGif], { type: "image/gif" }), "hanger-two.gif");
+    const hangerUploadResponse = await fetch(`${baseUrl}/api/admin/ai-hanger/media`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: hangerForm,
+    });
+    assert.equal(hangerUploadResponse.status, 201);
+    const uploadedHangerMedia = await hangerUploadResponse.json();
+    assert.equal(uploadedHangerMedia.media.length, 2);
+    const servedHangerGif = await fetch(`${baseUrl}${uploadedHangerMedia.media[0].url}`);
+    assert.equal(servedHangerGif.status, 200);
+    assert.equal(servedHangerGif.headers.get("content-type"), "image/gif");
+    assert.deepEqual(Buffer.from(await servedHangerGif.arrayBuffer()), hangerGif);
+
+    const originalVideo = Buffer.from("\x00\x00\x00\x18ftypisomoriginal-video-data", "binary");
+    const videoForm = new FormData();
+    videoForm.append("media", new Blob([originalVideo], { type: "video/mp4" }), "product.mp4");
+    const productVideoResponse = await fetch(`${baseUrl}/api/admin/products/media`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: videoForm,
+    });
+    assert.equal(productVideoResponse.status, 201);
+    const productVideo = await productVideoResponse.json();
+    assert.match(productVideo.media, /^\/uploads\/products\/[a-f0-9-]{36}\.mp4$/);
+    assert.equal(productVideo.type, "video");
+    const servedProductVideo = await fetch(`${baseUrl}${productVideo.media}`);
+    assert.equal(servedProductVideo.headers.get("content-type"), "video/mp4");
+    assert.deepEqual(Buffer.from(await servedProductVideo.arrayBuffer()), originalVideo);
 
     const invalidOrigin = await fetch(`${baseUrl}/api/admin/products`, {
       method: "PUT",

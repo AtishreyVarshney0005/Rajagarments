@@ -127,6 +127,10 @@ export async function saveProductImage(fileName, buffer, contentType) {
   if (supabase) return await upload("products", fileName, buffer, contentType);
   return await saveLocal(join(uploadsDirectory, "products"), fileName, buffer);
 }
+export async function removeProductImage(fileName) {
+  if (supabase) return await remove("products", fileName);
+  return await removeLocal(join(uploadsDirectory, "products"), fileName);
+}
 export async function readProductImage(fileName) {
   if (supabase) return await download("products", fileName);
   let buffer;

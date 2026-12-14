@@ -25,7 +25,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import logo from "../assets/logo.jpeg";
 import { COLORS, inr } from "../data.js";
 import CarouselManager from "./CarouselManager.jsx";
 import AdminHangerMediaManager from "./AdminHangerMediaManager.jsx";
@@ -65,6 +64,7 @@ import "./AdminPage.css";
 
 const departments = ["Men", "Women", "Kids", "New Born", "Accessories"];
 const MAX_PRODUCT_IMAGES = 7;
+const PRODUCT_TABLE_PAGE_SIZE = 30;
 const PRODUCT_IMAGE_SLOTS = ["front", "left", "right", "back", "detail1", "detail2", "detail3"];
 const EXTRA_PRODUCT_COLORS = [
   { name: "Black", hex: "#171717" },
@@ -119,6 +119,7 @@ function getProductImages(product) {
   return images.slice(0, MAX_PRODUCT_IMAGES).map(([slot, src], index) => ({
     id: `${slot}-${index}`,
     src,
+    srcSet: product?.imageSrcSets?.[slot],
     file: null,
   }));
 }
@@ -134,6 +135,7 @@ function isAnimatedMedia(media) {
 function ProductDialog({ product, categories, onClose, onSave }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savingStep, setSavingStep] = useState("");
   const [productImages, setProductImages] = useState(() => getProductImages(product));
   const [productVideo, setProductVideo] = useState(() => product?.video
     ? { id: "video-existing", src: product.video, file: null }
@@ -296,16 +298,45 @@ function ProductDialog({ product, categories, onClose, onSave }) {
     }
 
     setSaving(true);
+    setSavingStep("Uploading product media...");
     try {
       const images = {};
-      for (const [index, selectedImage] of productImages.entries()) {
-        images[PRODUCT_IMAGE_SLOTS[index]] = selectedImage.file
-          ? (await uploadAdminProductImage(selectedImage.file)).image
-          : selectedImage.src;
+      const imageSrcSets = {};
+      const uploadTasks = productImages.map((selectedImage, index) => async () => {
+        const uploaded = selectedImage.file
+          ? await uploadAdminProductImage(selectedImage.file)
+          : null;
+        const imageSrcSet = uploaded?.imageSrcSet ||
+          (selectedImage.srcSet && !product?.imagePath ? selectedImage.srcSet : undefined);
+        return {
+          slot: PRODUCT_IMAGE_SLOTS[index],
+          image: uploaded?.image || selectedImage.src,
+          imageSrcSet,
+        };
+      });
+      if (productVideo?.file) {
+        uploadTasks.push(async () => ({
+          video: (await uploadAdminProductMedia(productVideo.file)).media,
+        }));
       }
-      const video = productVideo?.file
-        ? (await uploadAdminProductMedia(productVideo.file)).media
-        : productVideo?.src || undefined;
+
+      const uploadResults = [];
+      for (let start = 0; start < uploadTasks.length; start += 3) {
+        const batch = uploadTasks.slice(start, start + 3);
+        const results = await Promise.allSettled(batch.map((uploadTask) => uploadTask()));
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
+        uploadResults.push(...results.map((result) => result.value));
+      }
+      let video = productVideo?.src || undefined;
+      uploadResults.forEach((result) => {
+        if (result.video) {
+          video = result.video;
+          return;
+        }
+        images[result.slot] = result.image;
+        if (result.imageSrcSet) imageSrcSets[result.slot] = result.imageSrcSet;
+      });
       const image = Object.values(images)[0] || "";
       const primaryColor = availableColors.find((color) => color.name === product?.color?.name) || availableColors[0];
       const nextProduct = {
@@ -317,6 +348,8 @@ function ProductDialog({ product, categories, onClose, onSave }) {
         mrp,
         stock: stockValue ? Number(stockValue) : undefined,
         image: image || undefined,
+        imageSrcSet: imageSrcSets.front,
+        imageSrcSets: Object.keys(imageSrcSets).length ? imageSrcSets : undefined,
         images: Object.keys(images).length ? images : undefined,
         video,
         color: primaryColor,
@@ -328,12 +361,14 @@ function ProductDialog({ product, categories, onClose, onSave }) {
         description: product?.description || "",
         stockStatus: product?.stockStatus || ["In Stock", "Ready to Ship"],
       };
+      setSavingStep("Saving to catalogue...");
       await onSave(nextProduct);
       onClose();
     } catch (error) {
       setFormError(error.message || "The product could not be saved.");
     } finally {
       setSaving(false);
+      setSavingStep("");
     }
   };
 
@@ -505,13 +540,13 @@ function ProductDialog({ product, categories, onClose, onSave }) {
                 )}
               </div>
             </div>
-            <span className="admin-product-image-help">GIF up to 8 MB or MP4/WebM up to 25 MB · 15 seconds maximum · Background removed automatically</span>
+            <span className="admin-product-image-help">GIF up to 8 MB or MP4/WebM up to 25 MB · uploaded media is stored without AI background removal</span>
           </div>
           {formError && <p className="admin-form-error" role="alert">{formError}</p>}
           <div className="admin-modal-actions">
             <button type="button" className="admin-secondary-button" onClick={onClose} disabled={saving}>Cancel</button>
             <button type="submit" className="admin-primary-button" disabled={saving}>
-              <Check size={16} /> {saving ? "Saving..." : product ? "Save changes" : "Add to catalogue"}
+              <Check size={16} /> {saving ? savingStep : product ? "Save changes" : "Add to catalogue"}
             </button>
           </div>
         </form>
@@ -545,6 +580,7 @@ function exportProducts(products) {
 export default function AdminPage({
   products,
   onProductsChange,
+  onProductSave,
   carouselSlides,
   onCarouselSlidesChange,
   onProductsLoaded,
@@ -556,6 +592,7 @@ export default function AdminPage({
   const [activeView, setActiveView] = useState("overview");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All departments");
+  const [visibleProductCount, setVisibleProductCount] = useState(PRODUCT_TABLE_PAGE_SIZE);
   const [editingProduct, setEditingProduct] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -632,12 +669,19 @@ export default function AdminPage({
     return products.filter((product) => (
       (categoryFilter === "All departments" || product.category === categoryFilter) &&
       (!term || `${product.name} ${product.category}`.toLowerCase().includes(term))
-    ));
+    )).sort((a, b) => b.id - a.id);
   }, [categoryFilter, products, query]);
-  const departmentCounts = categories.map((name) => ({
-    name,
-    count: products.filter((product) => product.category === name).length,
-  }));
+  useEffect(() => {
+    setVisibleProductCount(PRODUCT_TABLE_PAGE_SIZE);
+  }, [categoryFilter, query]);
+  const visibleProducts = filteredProducts.slice(0, visibleProductCount);
+  const departmentCounts = useMemo(() => {
+    const counts = new Map(categories.map((name) => [name, 0]));
+    products.forEach((product) => {
+      counts.set(product.category, (counts.get(product.category) || 0) + 1);
+    });
+    return categories.map((name) => ({ name, count: counts.get(name) || 0 }));
+  }, [categories, products]);
   const maxDepartmentCount = Math.max(1, ...departmentCounts.map((department) => department.count));
   const trackedUnits = summary?.inventoryUnits ?? products.reduce(
     (total, product) => total + (Number.isInteger(product.stock) ? product.stock : 0),
@@ -650,17 +694,12 @@ export default function AdminPage({
   const customerCount = summary?.customerCount ?? customers.length;
 
   const saveProduct = async (nextProduct) => {
-    const updated = editingProduct
-      ? products.map((product) => product.id === editingProduct.id ? nextProduct : product)
-      : [...products, { ...nextProduct, id: Math.max(0, ...products.map((product) => product.id)) + 1 }];
-    const saved = await onProductsChange(updated);
+    const saved = await onProductSave(nextProduct, editingProduct?.id);
     setNotice(editingProduct ? "Product details saved." : "Product added to the catalogue.");
     setEditingProduct(null);
-    try {
-      setSummary(await getAdminSummary());
-    } catch (error) {
-      setNotice(`Product saved, but dashboard totals could not refresh: ${error.message}`);
-    }
+    getAdminSummary()
+      .then(setSummary)
+      .catch((error) => setNotice(`Product saved, but dashboard totals could not refresh: ${error.message}`));
     return saved;
   };
   const saveOrders = async (nextOrders) => {
@@ -791,7 +830,7 @@ export default function AdminPage({
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <button className="admin-brand" type="button" onClick={() => go("/")}>
-          <img src={logo} alt="" />
+          <img src="/logo.webp" alt="" />
           <span><strong>RAJA GARMENTS</strong><small>STORE ADMIN</small></span>
         </button>
         <span className="admin-nav-caption">WORKSPACE</span>
@@ -982,7 +1021,7 @@ export default function AdminPage({
                   <table className="admin-product-table">
                     <thead><tr><th>PRODUCT</th><th>DEPARTMENT</th><th>PRICE</th><th>STOCK</th><th><span className="admin-visually-hidden">Actions</span></th></tr></thead>
                     <tbody>
-                      {filteredProducts.map((product) => (
+                      {visibleProducts.map((product) => (
                         <tr key={product.id}>
                           <td>
                             <div className="admin-table-product">
@@ -1013,6 +1052,15 @@ export default function AdminPage({
                     </tbody>
                   </table>
                 </div>
+                {visibleProducts.length < filteredProducts.length && (
+                  <button
+                    className="admin-secondary-button admin-load-more"
+                    type="button"
+                    onClick={() => setVisibleProductCount((count) => count + PRODUCT_TABLE_PAGE_SIZE)}
+                  >
+                    Load more products
+                  </button>
+                )}
               </section>
               <p className="admin-catalogue-footnote"><CircleAlert size={15} /> When stock is tracked, checkout checks availability and deducts stock after a confirmed payment.</p>
             </>
@@ -1025,8 +1073,8 @@ export default function AdminPage({
               <div className="admin-page-heading">
                 <div>
                   <span className="admin-overline">STOREFRONT MEDIA</span>
-                  <h1>AI hanger <span>animation</span></h1>
-                  <p>Replace the rotating animation shown with the product collection.</p>
+                  <h1>Hanger <span>GIFs</span></h1>
+                  <p>Manage the GIF animations displayed on the storefront.</p>
                 </div>
               </div>
               <AdminHangerMediaManager media={aiHangerMedia} onMediaChange={onAiHangerMediaChange} />

@@ -1,33 +1,23 @@
-import { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   CreditCard,
   Headphones,
   PackageCheck,
-  Pause,
-  Play,
   RefreshCw,
   Search,
   ShoppingBag,
   ShieldCheck,
   Truck,
 } from "lucide-react";
-import menCategory from "../assets/shop-by-feature/men.jpg";
-import womenCategory from "../assets/shop-by-feature/women.jpg";
-import kidsCategory from "../assets/shop-by-feature/kids.jpg";
-import newbornCategory from "../assets/shop-by-feature/new-born.jpg";
-import celebrationBanner from "../assets/crousel/C6.jpg";
 import ProductCard from "../components/ProductCard.jsx";
 import { matchesDiscountTier } from "../data.js";
-import { DEFAULT_CAROUSEL_SLIDES } from "../homeCarousel.js";
 import "./HomePage.css";
 
 const categories = [
-  { name: "Men", image: menCategory, note: "Modern essentials" },
-  { name: "Women", image: womenCategory, note: "Made to feel special" },
-  { name: "Kids", image: kidsCategory, note: "Little moments, big style" },
-  { name: "New Born", image: newbornCategory, note: "Soft beginnings" },
+  { name: "Men", image: "/images/categories/men-640.webp", srcSet: "/images/categories/men-640.webp 640w, /images/categories/men-1024.webp 1024w", note: "Modern essentials" },
+  { name: "Women", image: "/images/categories/women-640.webp", srcSet: "/images/categories/women-640.webp 640w, /images/categories/women-1024.webp 1024w", note: "Made to feel special" },
+  { name: "Kids", image: "/images/categories/kids-640.webp", srcSet: "/images/categories/kids-640.webp 640w, /images/categories/kids-1024.webp 1024w", note: "Little moments, big style" },
+  { name: "New Born", image: "/images/categories/new-born-640.webp", srcSet: "/images/categories/new-born-640.webp 640w, /images/categories/new-born-1024.webp 1024w", note: "Soft beginnings" },
 ];
 const discountTiers = [30, 40, 50, 60];
 
@@ -67,40 +57,7 @@ export default function HomePage({
   toggleWishlist,
   wishlist = [],
   products,
-  carouselSlides = DEFAULT_CAROUSEL_SLIDES,
 }) {
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [carouselPaused, setCarouselPaused] = useState(false);
-  const [carouselHovered, setCarouselHovered] = useState(false);
-  const [carouselFocused, setCarouselFocused] = useState(false);
-  const slides = carouselSlides.length ? carouselSlides : DEFAULT_CAROUSEL_SLIDES;
-  const currentSlide = slides[activeSlide] || slides[0];
-
-  useEffect(() => {
-    setActiveSlide((current) => Math.min(current, slides.length - 1));
-  }, [slides.length]);
-
-  useEffect(() => {
-    if (
-      carouselPaused ||
-      carouselHovered ||
-      carouselFocused ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return undefined;
-    }
-
-    const timer = window.setInterval(() => {
-      setActiveSlide((current) => (current + 1) % slides.length);
-    }, 6000);
-
-    return () => window.clearInterval(timer);
-  }, [carouselPaused, carouselHovered, carouselFocused, slides.length]);
-
-  const showSlide = (index) => {
-    setActiveSlide((index + slides.length) % slides.length);
-  };
-
   const featuredProducts = ["Women", "Men", "Kids", "New Born"]
     .map((category) =>
       products.filter(
@@ -111,97 +68,7 @@ export default function HomePage({
   const discountOffers = discountTiers;
 
   return (
-    <main className="store-home-page">
-      <section
-        className={`store-home-hero store-home-carousel copy-${currentSlide.copySide}`}
-        aria-label="Featured collections"
-        aria-roledescription="carousel"
-        onMouseEnter={() => setCarouselHovered(true)}
-        onMouseLeave={() => setCarouselHovered(false)}
-        onFocusCapture={() => setCarouselFocused(true)}
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            setCarouselFocused(false);
-          }
-        }}
-      >
-        <img
-          key={currentSlide.image}
-          className="store-home-carousel-image"
-          src={currentSlide.image}
-          alt={currentSlide.alt}
-          style={{ "--hero-mobile-position": currentSlide.mobilePosition }}
-          fetchpriority={activeSlide === 0 ? "high" : "auto"}
-        />
-        <div
-          className="store-home-hero-copy"
-          role="group"
-          aria-roledescription="slide"
-          aria-label={`${activeSlide + 1} of ${slides.length}`}
-        >
-          <p className="store-home-eyebrow">{currentSlide.eyebrow}</p>
-          <h1 id="store-home-heading">
-            {currentSlide.title} <em>{currentSlide.emphasis}</em>
-          </h1>
-          <p>{currentSlide.description}</p>
-          <button
-            className="store-home-cta"
-            type="button"
-            onClick={() => go(currentSlide.href)}
-          >
-            {currentSlide.cta} <ArrowRight aria-hidden="true" />
-          </button>
-          <div className="store-home-hero-note">
-            <ShieldCheck aria-hidden="true" />
-            <span>Quality you can feel. Style you can make your own.</span>
-          </div>
-        </div>
-        <div className="store-home-carousel-controls" role="group" aria-label="Carousel controls">
-          <button
-            className="store-home-carousel-control"
-            type="button"
-            aria-label="Previous featured collection"
-            onClick={() => showSlide(activeSlide - 1)}
-          >
-            <ArrowLeft aria-hidden="true" />
-          </button>
-          <div className="store-home-carousel-dots" role="group" aria-label="Choose a slide">
-            {slides.map((slide, index) => (
-              <button
-                className={`store-home-carousel-dot${index === activeSlide ? " active" : ""}`}
-                key={slide.badge}
-                type="button"
-                aria-label={`Show slide ${index + 1}: ${slide.badge}`}
-                aria-current={index === activeSlide ? "true" : undefined}
-                onClick={() => showSlide(index)}
-              />
-            ))}
-          </div>
-          <button
-            className="store-home-carousel-control"
-            type="button"
-            aria-label="Next featured collection"
-            onClick={() => showSlide(activeSlide + 1)}
-          >
-            <ArrowRight aria-hidden="true" />
-          </button>
-          <button
-            className="store-home-carousel-control store-home-carousel-toggle"
-            type="button"
-            aria-label={carouselPaused ? "Play featured carousel" : "Pause featured carousel"}
-            aria-pressed={carouselPaused}
-            onClick={() => {
-              setCarouselPaused((paused) => !paused);
-              setCarouselFocused(false);
-            }}
-          >
-            {carouselPaused
-              ? <Play aria-hidden="true" />
-              : <Pause aria-hidden="true" />}
-          </button>
-        </div>
-      </section>
-
+    <>
       <section className="store-home-perks" aria-label="Shopping benefits">
         {shoppingBenefits.map(({ icon: Icon, title, detail }) => (
           <div className="store-home-perk" key={title}>
@@ -267,7 +134,14 @@ export default function HomePage({
               }
               aria-label={`Shop ${category.name}`}
             >
-              <img src={category.image} alt="" loading="lazy" />
+              <img
+                src={category.image}
+                srcSet={category.srcSet}
+                sizes="(max-width: 720px) 50vw, 25vw"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
               <span className="store-category-card-copy">
                 <span>
                   <small>{category.note}</small>
@@ -339,11 +213,14 @@ export default function HomePage({
           </button>
         </div>
         <img
-          src={celebrationBanner}
+          src="/images/hero/celebration-1600.webp"
+          srcSet="/images/hero/celebration-640.webp 640w, /images/hero/celebration-1024.webp 1024w, /images/hero/celebration-1600.webp 1600w"
+          sizes="(max-width: 720px) 100vw, 50vw"
           alt="Two women celebrating together in occasionwear"
           loading="lazy"
+          decoding="async"
         />
       </section>
-    </main>
+    </>
   );
 }

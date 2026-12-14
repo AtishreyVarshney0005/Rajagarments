@@ -5,18 +5,21 @@ import { join } from "node:path";
 import { test, after } from "node:test";
 import { promisify } from "node:util";
 import { randomBytes, scrypt } from "node:crypto";
+import sharp from "sharp";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "raja-garments-test-"));
 process.env.DATABASE_PATH = join(temporaryDirectory, "test.sqlite");
 process.env.UPLOADS_PATH = join(temporaryDirectory, "uploads");
 
-const [{ db }, catalog, orders, carousel, auth, customerAccounts] = await Promise.all([
+const [{ db }, catalog, orders, carousel, auth, customerAccounts, storage, hanger] = await Promise.all([
   import("../src/db.js"),
   import("../src/catalog.js"),
   import("../src/orders.js"),
   import("../src/carousel.js"),
   import("../src/auth.js"),
   import("../src/customer-accounts.js"),
+  import("../src/storage.js"),
+  import("../src/hanger-media.js"),
 ]);
 
 after(() => {
@@ -36,6 +39,73 @@ test("catalog updates validate IDs and keep database writes atomic", async () =>
   assert.equal((await catalog.getProducts()).length, 1);
   await assert.rejects(() => catalog.replaceCategories(["Women"]), /Move products out of Men/);
   assert.equal((await catalog.getCategories()).some((category) => category.name === "Men"), true);
+
+  const created = await catalog.saveProduct({
+    name: "Quick save shirt",
+    category: "Men",
+    price: 1100,
+    mrp: 1300,
+  });
+  assert.ok(Number.isInteger(created.id));
+  assert.equal(created.name, "Quick save shirt");
+
+  const updated = await catalog.saveProduct({
+    ...created,
+    name: "Updated shirt",
+    price: 1200,
+    mrp: 1400,
+  });
+  assert.equal(updated.id, created.id);
+  assert.equal(updated.name, "Updated shirt");
+  assert.equal((await catalog.getProducts()).some((product) => product.name === "Test shirt"), true);
+});
+
+test("product image uploads are compressed and include responsive WebP variants", async () => {
+  const source = await sharp({
+    create: {
+      width: 1800,
+      height: 900,
+      channels: 3,
+      background: { r: 128, g: 96, b: 64 },
+    },
+  }).png().toBuffer();
+  const uploaded = await catalog.uploadAdminProductImage({ buffer: source });
+  assert.match(uploaded.image, /^\/uploads\/products\/[a-f0-9-]{36}\.webp$/);
+  assert.ok(uploaded.imageSrcSet.includes("320w"));
+  assert.ok(uploaded.imageSrcSet.includes("1280w"));
+  assert.ok(uploaded.imageSrcSet.includes("1600w"));
+
+  const baseImage = await storage.readProductImage(uploaded.image.split("/").pop());
+  const baseMetadata = await sharp(baseImage.buffer).metadata();
+  assert.equal(baseImage.contentType, "image/webp");
+  assert.equal(baseMetadata.width, 1600);
+
+  for (const [, path, width] of uploaded.imageSrcSet.matchAll(/(\/uploads\/products\/[^\s]+)\s+(\d+)w/g)) {
+    const variant = await storage.readProductImage(path.split("/").pop());
+    assert.equal((await sharp(variant.buffer).metadata()).width, Number(width));
+  }
+});
+
+test("product video uploads preserve the original video", async () => {
+  const source = Buffer.from("\x00\x00\x00\x18ftypisomoriginal-video-data", "binary");
+  const uploaded = await catalog.uploadAdminProductMedia({ buffer: source });
+  assert.match(uploaded.media, /^\/uploads\/products\/[a-f0-9-]{36}\.mp4$/);
+  assert.equal(uploaded.type, "video");
+
+  const savedVideo = await storage.readProductImage(uploaded.media.split("/").pop());
+  assert.equal(savedVideo.contentType, "video/mp4");
+  assert.deepEqual(savedVideo.buffer, source);
+});
+
+test("product GIF media uploads preserve the original GIF", async () => {
+  const source = Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
+  const uploaded = await catalog.uploadAdminProductMedia({ buffer: source });
+  assert.match(uploaded.media, /^\/uploads\/products\/[a-f0-9-]{36}\.gif$/);
+  assert.equal(uploaded.type, "animation");
+
+  const savedGif = await storage.readProductImage(uploaded.media.split("/").pop());
+  assert.equal(savedGif.contentType, "image/gif");
+  assert.deepEqual(savedGif.buffer, source);
 });
 
 test("manual paid orders persist customer and dashboard totals", async () => {
@@ -77,6 +147,40 @@ test("carousel storage rejects more than eight slides without changing saved dat
   }));
   await assert.rejects(() => carousel.replaceCarouselSlides(nineSlides, []), /between 1 and 8/);
   assert.equal((await carousel.getCarouselSlides()).length, 1);
+});
+
+test("hanger media stores only GIFs and supports replacing, ordering, and deleting them", async () => {
+  const firstGif = Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
+  const replacementGif = Buffer.from("R0lGODdhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
+  const firstUpload = await hanger.uploadAdminAiHangerMedia([{ buffer: firstGif }]);
+  const secondUpload = await hanger.uploadAdminAiHangerMedia([{ buffer: replacementGif }]);
+  assert.equal(firstUpload.media.length, 1);
+  assert.match(firstUpload.media[0].url, /^\/uploads\/products\/[a-f0-9-]{36}\.gif$/);
+
+  const savedGif = await storage.readProductImage(firstUpload.media[0].url.split("/").pop());
+  assert.equal(savedGif.contentType, "image/gif");
+  assert.deepEqual(savedGif.buffer, firstGif);
+  await assert.rejects(() => hanger.uploadAdminAiHangerMedia([{
+    buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+  }]), /GIF file/);
+
+  const reordered = await hanger.reorderAdminAiHangerMedia([
+    secondUpload.media[1].id,
+    firstUpload.media[0].id,
+  ]);
+  assert.deepEqual(reordered.media.map((gif) => gif.id), [
+    secondUpload.media[1].id,
+    firstUpload.media[0].id,
+  ]);
+  const replaced = await hanger.uploadAdminAiHangerMedia(
+    [{ buffer: replacementGif }],
+    firstUpload.media[0].id,
+  );
+  assert.equal(replaced.media.length, 2);
+  assert.equal(replaced.media[1].id, firstUpload.media[0].id);
+
+  const deleted = await hanger.deleteAdminAiHangerMedia(secondUpload.media[1].id);
+  assert.deepEqual(deleted.media.map((gif) => gif.id), [firstUpload.media[0].id]);
 });
 
 test("owner password hashes verify without storing plaintext", async () => {

@@ -257,6 +257,65 @@
   font-size: 11px;
 }
 
+@media (min-width: 1001px) {
+  .store-footer-promo {
+    min-height: 320px;
+  }
+  .store-footer-promo-copy h2 {
+    font-size: clamp(40px, 3.5vw, 52px);
+  }
+  .store-footer-promo-copy > p,
+  .store-footer-promo-copy > span {
+    font-size: 12px;
+  }
+  .store-footer-promo-copy > button {
+    min-height: 44px;
+  }
+  .store-footer-main {
+    grid-template-columns:
+      minmax(220px, 1.45fr)
+      repeat(3, minmax(120px, .72fr))
+      minmax(150px, .95fr)
+      minmax(170px, 1fr);
+    gap: clamp(28px, 3vw, 48px);
+    padding-top: 54px;
+    padding-bottom: 48px;
+  }
+  .store-footer-main h3 {
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .store-footer-brand-home {
+    font-size: 16px;
+  }
+  .store-footer-brand-home img {
+    width: 48px;
+    height: 48px;
+  }
+  .store-footer-brand > p,
+  .store-footer-about > p,
+  .store-footer-contact > p,
+  .store-footer-contact address,
+  .store-footer-links a,
+  .store-footer-links button,
+  .store-footer-about a,
+  .store-footer-contact a {
+    font-size: 13px;
+  }
+  .store-footer-socials {
+    gap: 10px;
+  }
+  .store-footer-socials > a {
+    width: 36px;
+    height: 36px;
+  }
+  .store-footer-bottom {
+    min-height: 58px;
+    align-items: center;
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 1000px) {
   .store-footer-main {
     grid-template-columns: repeat(4, minmax(0, 1fr));

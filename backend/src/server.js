@@ -62,11 +62,17 @@ import {
   getProducts,
   replaceCategories,
   replaceProducts,
+  saveProduct,
   seedCatalog,
   uploadAdminProductImage,
   uploadAdminProductMedia,
 } from "./catalog.js";
-import { getAiHangerMedia, uploadAdminAiHangerMedia } from "./hanger-media.js";
+import {
+  deleteAdminAiHangerMedia,
+  getAiHangerMedia,
+  reorderAdminAiHangerMedia,
+  uploadAdminAiHangerMedia,
+} from "./hanger-media.js";
 import {
   getCarouselSlides,
   replaceCarouselSlides,
@@ -101,6 +107,10 @@ const app = express();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024, files: 8, fields: 1, parts: 9 },
+});
+const hangerUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 10, fields: 0, parts: 10 },
 });
 
 app.disable("x-powered-by");
@@ -296,6 +306,10 @@ app.get("/api/storefront/ai-hanger/media", async (request, response) => {
 });
 app.get("/api/storefront/products/:id/reviews", async (request, response) =>
   response.json((await (getPublicProductReviews(request.params.id)))));
+app.get("/robots.txt", (request, response) => {
+  response.setHeader("Cache-Control", "public, max-age=3600");
+  response.type("text/plain").send(`User-agent: *\nAllow: /\nSitemap: ${appOrigin}/sitemap.xml\n`);
+});
 app.get("/sitemap.xml", async (request, response, next) => {
   try {
     const products = await getProducts();
@@ -349,6 +363,20 @@ app.post("/api/admin/products/images", requireOwner, upload.single("image"), asy
     return next(error);
   }
 });
+app.post("/api/admin/products", requireOwner, async (request, response, next) => {
+  try {
+    return response.status(201).json(await saveProduct({ ...request.body, id: undefined }));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.put("/api/admin/products/:id", requireOwner, async (request, response, next) => {
+  try {
+    return response.json(await saveProduct({ ...request.body, id: Number(request.params.id) }));
+  } catch (error) {
+    return next(error);
+  }
+});
 app.post("/api/admin/products/media", requireOwner, upload.single("media"), async (request, response, next) => {
   try {
     if (!request.file) return response.status(400).json({ error: "Choose a product image or video to upload." });
@@ -357,10 +385,33 @@ app.post("/api/admin/products/media", requireOwner, upload.single("media"), asyn
     return next(error);
   }
 });
-app.post("/api/admin/ai-hanger/media", requireOwner, upload.single("media"), async (request, response, next) => {
+app.post("/api/admin/ai-hanger/media", requireOwner, hangerUpload.array("media", 10), async (request, response, next) => {
   try {
-    if (!request.file) return response.status(400).json({ error: "Choose a GIF, MP4, or WebM animation to upload." });
-    return response.status(201).json(await uploadAdminAiHangerMedia(request.file));
+    return response.status(201).json(await uploadAdminAiHangerMedia(request.files || []));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.put("/api/admin/ai-hanger/media/order", requireOwner, async (request, response, next) => {
+  try {
+    return response.json(await reorderAdminAiHangerMedia(request.body?.ids));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.put("/api/admin/ai-hanger/media/:id", requireOwner, hangerUpload.single("media"), async (request, response, next) => {
+  try {
+    return response.json(await uploadAdminAiHangerMedia(
+      request.file ? [request.file] : [],
+      request.params.id,
+    ));
+  } catch (error) {
+    return next(error);
+  }
+});
+app.delete("/api/admin/ai-hanger/media/:id", requireOwner, async (request, response, next) => {
+  try {
+    return response.json(await deleteAdminAiHangerMedia(request.params.id));
   } catch (error) {
     return next(error);
   }
@@ -427,7 +478,7 @@ app.get("/uploads/carousel/:fileName", async (request, response, next) => {
 
 app.get("/uploads/products/:fileName", async (request, response, next) => {
   const { fileName } = request.params;
-  if (!/^[a-f0-9-]{36}\.(jpg|png|webp|avif|mp4|webm)$/i.test(fileName)) {
+  if (!/^[a-f0-9-]{36}(?:-(?:320|640|960|1280|1600))?\.(jpg|png|webp|avif|gif|mp4|webm)$/i.test(fileName)) {
     return response.status(404).json({ error: "Product media not found." });
   }
   try {
@@ -457,7 +508,7 @@ app.use((error, request, response, next) => {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     return response.status(status).json({
       error: error.code === "LIMIT_FILE_SIZE"
-        ? "Uploaded product or carousel media exceeds the allowed size (25 MB for video, 8 MB for images)."
+        ? "Uploaded media exceeds the allowed file size."
         : "Media upload exceeds the allowed file or field limit.",
     });
   }

@@ -1,17 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import "./App.css";
 import Footer from "./components/Footer.jsx";
 import Header from "./components/Header.jsx";
-import CartPage from "./pages/CartPage.jsx";
-import HomePage from "./pages/HomePage.jsx";
-import ListingPage from "./pages/ListingPage.jsx";
-import ProductPage from "./pages/ProductPage.jsx";
-import WishlistPage from "./pages/WishlistPage.jsx";
-import AccountPage from "./pages/AccountPage.jsx";
-import CheckoutPage from "./pages/CheckoutPage.jsx";
-import OrderSuccessPage from "./pages/OrderSuccessPage.jsx";
+import HomeHero from "./pages/HomeHero.jsx";
 import { SHIRTS } from "./data.js";
-import AdminPage from "./pages/AdminPage.jsx";
 import { DEFAULT_CAROUSEL_SLIDES } from "./homeCarousel.js";
 import {
   getStorefrontCatalog,
@@ -25,9 +17,21 @@ import {
   saveCustomerWishlist,
   saveAdminCarousel,
   saveAdminProducts,
+  createAdminProduct,
+  updateAdminProduct,
   signupCustomer,
 } from "./adminApi.js";
 import "./Motion.css";
+
+const CartPage = lazy(() => import("./pages/CartPage.jsx"));
+const HomePage = lazy(() => import("./pages/HomePage.jsx"));
+const ListingPage = lazy(() => import("./pages/ListingPage.jsx"));
+const ProductPage = lazy(() => import("./pages/ProductPage.jsx"));
+const WishlistPage = lazy(() => import("./pages/WishlistPage.jsx"));
+const AccountPage = lazy(() => import("./pages/AccountPage.jsx"));
+const CheckoutPage = lazy(() => import("./pages/CheckoutPage.jsx"));
+const OrderSuccessPage = lazy(() => import("./pages/OrderSuccessPage.jsx"));
+const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 
 const LOCAL_PRODUCTS_BY_ID = new Map(SHIRTS.map((product) => [product.id, product]));
 const LOCAL_CAROUSEL_BY_ID = new Map(DEFAULT_CAROUSEL_SLIDES.map((slide) => [slide.id, slide]));
@@ -45,23 +49,44 @@ function getLocalWishlist() {
 function resolveBundledProductImages(products) {
   return products.map((product) => {
     const localProduct = LOCAL_PRODUCTS_BY_ID.get(product.id);
-    const image = product.image?.startsWith("/src/assets/")
+    const isBundledImage = Boolean(localProduct) &&
+      (/^\/src\/assets\//.test(product.image || "") || /^\/assets\//.test(product.image || ""));
+    const image = isBundledImage
       ? localProduct?.image || product.image
       : product.image;
     const images = Object.fromEntries(Object.entries(product.images || {}).map(([angle, source]) => [
       angle,
-      source?.startsWith("/src/assets/")
+      source?.startsWith("/src/assets/") ||
+      (isBundledImage && source?.startsWith("/assets/"))
         ? localProduct?.images?.[angle] || image
         : source,
     ]));
-    return { ...product, image, ...(Object.keys(images).length ? { images } : {}) };
+    const imageSrcSet = isBundledImage
+      ? localProduct?.imageSrcSet
+      : product.imageSrcSet;
+    const imageSrcSets = isBundledImage
+      ? localProduct?.imageSrcSets
+      : product.imageSrcSets;
+    return {
+      ...product,
+      image,
+      ...(imageSrcSet ? { imageSrcSet } : {}),
+      ...(imageSrcSets ? { imageSrcSets } : {}),
+      ...(Object.keys(images).length ? { images } : {}),
+    };
   });
 }
 
 function resolveBundledCarouselImages(slides) {
   return slides.map((slide) => {
-    if (!slide.image?.startsWith("/src/assets/")) return slide;
-    return { ...slide, image: LOCAL_CAROUSEL_BY_ID.get(slide.id)?.image || slide.image };
+    if (
+      !slide.image?.startsWith("/src/assets/") &&
+      !slide.image?.startsWith("/assets/")
+    ) return slide;
+    const localSlide = LOCAL_CAROUSEL_BY_ID.get(slide.id);
+    return localSlide
+      ? { ...slide, image: localSlide.image, srcSet: localSlide.srcSet }
+      : slide;
   });
 }
 
@@ -85,7 +110,8 @@ export default function App() {
   const [wishlist, setWishlist] = useState(getLocalWishlist);
   const [products, setProducts] = useState(SHIRTS);
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
-  const [aiHangerMedia, setAiHangerMedia] = useState(null);
+  const [homeContentReady, setHomeContentReady] = useState(false);
+  const [aiHangerMedia, setAiHangerMedia] = useState([]);
   const [customer, setCustomer] = useState(null);
   const [appError, setAppError] = useState("");
 
@@ -105,12 +131,6 @@ export default function App() {
         }
       })
       .catch((error) => console.error("Could not load storefront data from the backend.", error));
-    getStorefrontAiHangerMedia()
-      .then(({ media }) => {
-        if (active) setAiHangerMedia(media || null);
-      })
-      .catch((error) => console.error("Could not load AI hanger media from the backend.", error));
-
     return () => {
       active = false;
     };
@@ -161,11 +181,32 @@ export default function App() {
     setPath(`${window.location.pathname}${window.location.search}`);
     window.scrollTo(0, 0);
   };
+  const scheduleHomeContent = () => {
+    const renderHomeContent = () => setHomeContentReady(true);
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(renderHomeContent, { timeout: 1000 });
+      return;
+    }
+    window.setTimeout(renderHomeContent, 0);
+  };
   const saveProducts = async (nextProducts) => {
     const savedProducts = await saveAdminProducts(nextProducts);
     const resolvedProducts = resolveBundledProductImages(savedProducts);
     setProducts(resolvedProducts);
     return resolvedProducts;
+  };
+  const saveProduct = async (product, id) => {
+    const savedProduct = id
+      ? await updateAdminProduct(id, product)
+      : await createAdminProduct(product);
+    const [resolvedProduct] = resolveBundledProductImages([savedProduct]);
+    setProducts((current) => {
+      const exists = current.some((item) => item.id === resolvedProduct.id);
+      return exists
+        ? current.map((item) => item.id === resolvedProduct.id ? resolvedProduct : item)
+        : [...current, resolvedProduct];
+    });
+    return resolvedProduct;
   };
   const saveCarousel = async (nextSlides) => {
     if (nextSlides.length < 1 || nextSlides.length > 8) {
@@ -189,6 +230,55 @@ export default function App() {
   const productId = Number(pathname.split("/").pop());
   const product = products.find((shirt) => shirt.id === productId) || products[0];
   const wishlistItems = products.filter((shirt) => wishlist.includes(shirt.id));
+
+  useEffect(() => {
+    const titles = {
+      home: "Raja Garments | Premium Family Clothing in Sira, Karnataka",
+      products: selectedCategory
+        ? `${selectedCategory} Clothing | Raja Garments`
+        : "Shop Family Clothing | Raja Garments",
+      product: `${product.name} | Raja Garments`,
+      cart: "Shopping Bag | Raja Garments",
+      checkout: "Checkout | Raja Garments",
+      account: "Your Account | Raja Garments",
+      wishlist: "Your Wishlist | Raja Garments",
+      "order-success": "Order Confirmed | Raja Garments",
+      admin: "Admin | Raja Garments",
+    };
+    document.title = titles[page] || titles.home;
+    const description = page === "product"
+      ? product.description || `Shop ${product.name} from the Raja Garments ${product.category} collection.`
+      : page === "products"
+        ? `Shop ${selectedCategory ? `${selectedCategory.toLowerCase()} ` : ""}clothing and discover everyday favourites and occasionwear at Raja Garments.`
+        : "Discover thoughtfully selected clothing for the whole family at Raja Garments in Sira, Karnataka. Shop everyday favourites and occasionwear with easy returns and secure checkout.";
+    document.querySelector('meta[name="description"]').content = description.slice(0, 160);
+    document.querySelector('meta[property="og:title"]').content = document.title;
+    document.querySelector('meta[property="og:description"]').content = description.slice(0, 160);
+    const canonicalPath = page === "products" && selectedCategory
+      ? `/products?category=${encodeURIComponent(selectedCategory)}`
+      : pathname;
+    const canonicalUrl = new URL(canonicalPath, window.location.origin).href;
+    document.querySelector('link[rel="canonical"]').href = canonicalUrl;
+    document.querySelector('meta[property="og:url"]').content = canonicalUrl;
+    document.querySelector('meta[name="robots"]').content =
+      ["cart", "checkout", "account", "wishlist", "order-success", "admin"].includes(page)
+        ? "noindex, nofollow"
+        : "index, follow";
+  }, [page, pathname, product.id, product.name, product.description, product.category, selectedCategory]);
+
+  useEffect(() => {
+    if (page !== "admin") return undefined;
+    let active = true;
+    getStorefrontAiHangerMedia()
+      .then(({ media }) => {
+        if (active) setAiHangerMedia(media || null);
+      })
+      .catch((error) => console.error("Could not load AI hanger media from the backend.", error));
+
+    return () => {
+      active = false;
+    };
+  }, [page]);
 
   const addToCart = (item) => {
     setCart((items) => [...items, { ...item, lineId: `${item.id}-${Date.now()}` }]);
@@ -280,7 +370,7 @@ export default function App() {
     ) return undefined;
 
     const selector = [
-      ".app main > *",
+      ".app main > *:not(.store-home-hero)",
       ".app main [class*='-grid'] > *",
       ".app .account-order-list > .account-order-card",
       ".admin-shell .admin-content > *",
@@ -327,17 +417,20 @@ export default function App() {
 
   if (page === "admin") {
     return (
-      <AdminPage
-        products={products}
-        onProductsChange={saveProducts}
-        carouselSlides={carouselSlides}
-        onCarouselSlidesChange={saveCarousel}
-        onProductsLoaded={(loadedProducts) => setProducts(resolveBundledProductImages(loadedProducts))}
-        onCarouselLoaded={(loadedSlides) => setCarouselSlides(resolveBundledCarouselImages(loadedSlides))}
-        aiHangerMedia={aiHangerMedia}
-        onAiHangerMediaChange={setAiHangerMedia}
-        go={navigate}
-      />
+      <Suspense fallback={<main className="app-route-loading" aria-busy="true" />}>
+        <AdminPage
+          products={products}
+          onProductsChange={saveProducts}
+          onProductSave={saveProduct}
+          carouselSlides={carouselSlides}
+          onCarouselSlidesChange={saveCarousel}
+          onProductsLoaded={(loadedProducts) => setProducts(resolveBundledProductImages(loadedProducts))}
+          onCarouselLoaded={(loadedSlides) => setCarouselSlides(resolveBundledCarouselImages(loadedSlides))}
+          aiHangerMedia={aiHangerMedia}
+          onAiHangerMediaChange={setAiHangerMedia}
+          go={navigate}
+        />
+      </Suspense>
     );
   }
 
@@ -353,15 +446,26 @@ export default function App() {
       />
       {appError && <p className="app-account-error" role="alert">{appError}<button type="button" onClick={() => setAppError("")} aria-label="Dismiss error">×</button></p>}
       {page === "home" && (
-        <HomePage
-          go={navigate}
-          products={products}
-          addToCart={addToCart}
-          toggleWishlist={toggleWishlist}
-          wishlist={wishlist}
-          carouselSlides={carouselSlides}
-        />
+        <main className="store-home-page">
+          <HomeHero
+            go={navigate}
+            carouselSlides={carouselSlides}
+            onImageReady={scheduleHomeContent}
+          />
+          {homeContentReady && (
+            <Suspense fallback={null}>
+              <HomePage
+                go={navigate}
+                products={products}
+                addToCart={addToCart}
+                toggleWishlist={toggleWishlist}
+                wishlist={wishlist}
+              />
+            </Suspense>
+          )}
+        </main>
       )}
+      <Suspense fallback={<main className="app-route-loading" aria-busy="true" />}>
       {page === "products" && (
         <ListingPage
           key={`${searchQuery}-${selectedCategory}-${selectedDiscount}-${showAllProducts}-${initialSort}`}
@@ -437,6 +541,7 @@ export default function App() {
           go={navigate}
         />
       )}
+      </Suspense>
       <Footer go={navigate} />
     </div>
   );

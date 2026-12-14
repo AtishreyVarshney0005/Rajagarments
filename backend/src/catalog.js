@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { db, withTransaction } from "./db.js";
 import {
   imageContentType,
   imageExtensionFromBuffer,
+  videoContentType,
   videoExtensionFromBuffer,
 } from "./image-utils.js";
-import { removeBackgroundFromMedia } from "./background-removal.js";
 import { saveProductImage } from "./storage.js";
 
 const DEFAULT_CATEGORIES = ["Men", "Women", "Festive Wear", "Kids", "Accessories", "New Born"];
@@ -13,22 +14,59 @@ const MAX_PRODUCTS = 2000;
 const MAX_CATEGORY_NAME = 80;
 const MAX_PRODUCT_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_PRODUCT_VIDEO_BYTES = 25 * 1024 * 1024;
+const PRODUCT_IMAGE_WIDTHS = [320, 640, 960, 1280, 1600];
+
+async function saveOptimizedProductImage(buffer, extension) {
+  const imageId = randomUUID();
+  const metadata = await sharp(buffer).metadata();
+  if (metadata.pages > 1) {
+    const fileName = `${imageId}${extension}`;
+    await saveProductImage(fileName, buffer, imageContentType(extension));
+    return { image: `/uploads/products/${fileName}` };
+  }
+
+  const orientedBuffer = await sharp(buffer).rotate().toBuffer();
+  const { width } = await sharp(orientedBuffer).metadata();
+  const optimizedBuffer = await sharp(orientedBuffer)
+    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82, effort: 5 })
+    .toBuffer();
+  const useWebp = optimizedBuffer.length < buffer.length;
+  const outputExtension = useWebp ? ".webp" : extension;
+  const outputBuffer = useWebp ? optimizedBuffer : buffer;
+  const fileName = `${imageId}${outputExtension}`;
+  await saveProductImage(fileName, outputBuffer, imageContentType(outputExtension));
+
+  const imageSrcSet = [];
+  if (width) {
+    const responsiveWidths = [...new Set([
+      ...PRODUCT_IMAGE_WIDTHS,
+      Math.min(width, 1600),
+    ])].filter((targetWidth) => width >= targetWidth).sort((a, b) => a - b);
+    for (const targetWidth of responsiveWidths) {
+      const variant = await sharp(orientedBuffer)
+        .resize({ width: targetWidth, withoutEnlargement: true })
+        .webp({ quality: 78, effort: 5 })
+        .toBuffer();
+      const variantName = `${imageId}-${targetWidth}.webp`;
+      await saveProductImage(variantName, variant, "image/webp");
+      imageSrcSet.push(`/uploads/products/${variantName} ${targetWidth}w`);
+    }
+  }
+
+  return {
+    image: `/uploads/products/${fileName}`,
+    ...(imageSrcSet.length ? { imageSrcSet: imageSrcSet.join(", ") } : {}),
+  };
+}
 
 export async function uploadAdminProductImage(file) {
   if (!file?.buffer || file.buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
     throw new Error("Choose a product image no larger than 8 MB.");
   }
   const extension = imageExtensionFromBuffer(file.buffer);
-  if (!extension) throw new Error("Upload a valid JPEG, PNG, WebP, or AVIF image.");
-  if (extension === ".gif") {
-    const processed = await removeBackgroundFromMedia(file.buffer, extension);
-    const fileName = `${randomUUID()}.webp`;
-    await saveProductImage(fileName, processed, "image/webp");
-    return { image: `/uploads/products/${fileName}` };
-  }
-  const fileName = `${randomUUID()}${extension}`;
-  await saveProductImage(fileName, file.buffer, imageContentType(extension));
-  return { image: `/uploads/products/${fileName}` };
+  if (!extension) throw new Error("Upload a valid JPEG, PNG, WebP, GIF, or AVIF image.");
+  return await saveOptimizedProductImage(file.buffer, extension);
 }
 
 export async function uploadAdminProductMedia(file) {
@@ -39,24 +77,21 @@ export async function uploadAdminProductMedia(file) {
       throw new Error("Product images must be no larger than 8 MB.");
     }
     if (imageExtension === ".gif") {
-      const processed = await removeBackgroundFromMedia(file.buffer, imageExtension);
-      const fileName = `${randomUUID()}.webp`;
-      await saveProductImage(fileName, processed, "image/webp");
+      const fileName = `${randomUUID()}.gif`;
+      await saveProductImage(fileName, file.buffer, imageContentType(imageExtension));
       return { media: `/uploads/products/${fileName}`, type: "animation" };
     }
-    const fileName = `${randomUUID()}${imageExtension}`;
-    await saveProductImage(fileName, file.buffer, imageContentType(imageExtension));
-    return { media: `/uploads/products/${fileName}`, type: "image" };
+    const optimizedImage = await saveOptimizedProductImage(file.buffer, imageExtension);
+    return { media: optimizedImage.image, imageSrcSet: optimizedImage.imageSrcSet, type: "image" };
   }
   const videoExtension = videoExtensionFromBuffer(file.buffer);
   if (!videoExtension) throw new Error("Upload a JPEG, PNG, WebP, GIF, MP4, or WebM file.");
   if (file.buffer.length > MAX_PRODUCT_VIDEO_BYTES) {
     throw new Error("Product videos must be no larger than 25 MB.");
   }
-  const processed = await removeBackgroundFromMedia(file.buffer, videoExtension);
-  const fileName = `${randomUUID()}.webp`;
-  await saveProductImage(fileName, processed, "image/webp");
-  return { media: `/uploads/products/${fileName}`, type: "animation" };
+  const fileName = `${randomUUID()}${videoExtension}`;
+  await saveProductImage(fileName, file.buffer, videoContentType(videoExtension));
+  return { media: `/uploads/products/${fileName}`, type: "video" };
 }
 
 function isRecord(value) {
@@ -66,13 +101,13 @@ function isRecord(value) {
 function isValidProductImage(image) {
   return typeof image === "string" &&
     (/^https?:\/\//i.test(image) ||
-      /^\/(?:assets|src\/assets)\/[A-Za-z0-9_./-]+\.(?:jpg|jpeg|png|webp|avif)$/i.test(image) ||
-      /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|avif)$/i.test(image));
+      /^\/(?:assets|src\/assets)\/[A-Za-z0-9_./-]+\.(?:jpg|jpeg|png|webp|gif|avif)$/i.test(image) ||
+      /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|gif|avif)$/i.test(image));
 }
 
 function isValidProductMedia(media) {
   return typeof media === "string" &&
-    (/^https?:\/\//i.test(media) || /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|avif|mp4|webm)$/i.test(media));
+    (/^https?:\/\//i.test(media) || /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|gif|avif|mp4|webm)$/i.test(media));
 }
 
 function normalizeCategoryName(value) {
@@ -206,7 +241,7 @@ async function insertProduct(product) {
   const normalized = normalizeProduct(product);
   const categoryId = (await (ensureCategory(normalized.category)));
   if (normalized.id === null) {
-    (await (db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO products(name, category_id, type, price, mrp, stock, image, description, extra_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -219,7 +254,8 @@ async function insertProduct(product) {
       normalized.image,
       normalized.description,
       normalized.extraJson,
-    )));
+    );
+    return Number(result.lastInsertRowid);
   } else {
     (await (db.prepare(`
       INSERT INTO products(id, name, category_id, type, price, mrp, stock, image, description, extra_json)
@@ -247,7 +283,31 @@ async function insertProduct(product) {
       normalized.description,
       normalized.extraJson,
     )));
+    return normalized.id;
   }
+}
+
+export async function saveProduct(product) {
+  let productId;
+  await withTransaction(async () => {
+    const normalized = normalizeProduct(product);
+    if (normalized.id === null) {
+      const { count } = await db.prepare("SELECT COUNT(*) AS count FROM products").get();
+      if (Number(count) >= MAX_PRODUCTS) {
+        throw new Error(`The catalogue cannot contain more than ${MAX_PRODUCTS} products.`);
+      }
+    }
+    productId = await insertProduct(product);
+  });
+
+  const row = await db.prepare(`
+    SELECT products.*, categories.name AS category
+    FROM products
+    JOIN categories ON categories.id = products.category_id
+    WHERE products.id = ?
+  `).get(productId);
+  if (!row) throw new Error("The saved product could not be loaded.");
+  return rowToProduct(row);
 }
 
 export async function replaceProducts(products) {
@@ -323,5 +383,3 @@ export async function seedCatalog({ products = [], categories = [] }) {
   await db.syncIdentity("products");
   return { seeded: products.length > 0, products: (await (getProducts())), categories: (await (getCategories())) };
 }
-
-export { DEFAULT_CATEGORIES };

@@ -36,6 +36,7 @@ export default function ProductPage({
   const productViews = imageEntries.slice(0, 7).map(([view, src], index) => ({
     id: `${view}-${index}`,
     src,
+    srcSet: item.imageSrcSets?.[view] || (src === item.image ? item.imageSrcSet : undefined),
     type: "image",
     label: viewLabels[view] || (view.startsWith("detail") ? `Detail ${view.slice(6)}` : `View ${index + 1}`),
   }));
@@ -142,8 +143,11 @@ export default function ProductPage({
               <ProductImage
                 className="product-image-main"
                 src={selectedView?.src}
+                srcSet={selectedView?.srcSet}
+                sizes="(max-width: 760px) 100vw, 52vw"
                 alt={`${item.name}${selectedView ? ` — ${selectedView.label} view` : ""}`}
                 loading="eager"
+                fetchpriority="high"
               />
             )}
             {selectedView?.src && selectedView.type !== "video" && (
@@ -384,7 +388,12 @@ export default function ProductPage({
                 className="related-product-card"
                 onClick={() => go(`/products/${product.id}`)}
               >
-                <ProductImage src={product.image} alt={product.name} />
+                <ProductImage
+                  src={product.image}
+                  srcSet={product.imageSrcSet}
+                  sizes="(max-width: 760px) 50vw, 25vw"
+                  alt={product.name}
+                />
                 <span className="related-product-name">{product.name}</span>
                 <span className="related-product-price">
                   {inr(product.price)} <s>{inr(product.mrp)}</s>

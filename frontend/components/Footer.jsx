@@ -1,5 +1,3 @@
-import logo from "../assets/logo.jpeg";
-import collectionImage from "../assets/shop-by-feature/women.jpg";
 import "./Footer.css";
 
 const shopLinks = [
@@ -32,7 +30,14 @@ export default function Footer({ go }) {
   return (
     <footer className="store-footer">
       <section className="store-footer-promo" aria-label="Explore the Raja Garments collection">
-        <img src={collectionImage} alt="" loading="lazy" />
+        <img
+          src="/images/categories/women-640.webp"
+          srcSet="/images/categories/women-640.webp 640w, /images/categories/women-1024.webp 1024w"
+          sizes="(max-width: 650px) 76vw, 56vw"
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
         <div className="store-footer-promo-copy">
           <p>THE RAJA COLLECTION <span>·</span> STYLE FOR EVERY GENERATION</p>
           <h2>Make room for something wonderful.</h2>
@@ -47,7 +52,7 @@ export default function Footer({ go }) {
       <div className="store-footer-main">
         <section className="store-footer-brand">
           <button type="button" className="store-footer-brand-home" onClick={() => go("/")}>
-            <img src={logo} alt="" />
+            <img src="/logo.webp" alt="" />
             <span>RAJA GARMENTS</span>
           </button>
           <p>Tradition, thoughtfully dressed.<br />Style for every generation.</p>

@@ -1,29 +1,3 @@
-export const CATEGORIES = [
-  { name: "Men", color: "#2f4a5c" },
-  { name: "Women", color: "#b3394a" },
-  { name: "Festive Wear", color: "#d9a441" },
-  { name: "Kids", color: "#7a1f2b" },
-  { name: "Accessories", color: "#8a8178" },
-];
-
-export const BANNERS = [
-  {
-    title: "The Royal Collection",
-    sub: "Up to 30% Off",
-    bg: "linear-gradient(120deg,#3b2a24,#6b3a2e)",
-  },
-  {
-    title: "Festive Edit",
-    sub: "New arrivals",
-    bg: "linear-gradient(120deg,#2b3a2f,#5b6b3a)",
-  },
-  {
-    title: "Everyday Shirts",
-    sub: "Flat 48% Off",
-    bg: "linear-gradient(120deg,#1c2a4a,#3a4f7a)",
-  },
-];
-
 export const REVIEWS = [
   { name: "Priya M.", text: "Amazing quality & perfect fit!", stars: 5 },
   { name: "Rahul S.", text: "Highly recommended!", stars: 5 },
@@ -44,15 +18,28 @@ export const COLORS = [
   { name: "White", hex: "#f2f2ee" },
 ];
 
-const productImages = import.meta.glob("./assets/products/**/*.{jpg,webp}", {
+const productImages = import.meta.glob("./assets/products/**/*.webp", {
   eager: true,
   import: "default",
 });
 
+function getProductImageSrcSet(path) {
+  const prefix = path.replace(/\.webp$/i, "-");
+  return Object.entries(productImages)
+    .flatMap(([candidate, source]) => {
+      if (!candidate.startsWith(prefix)) return [];
+      const width = candidate.slice(prefix.length).match(/^(\d+)\.webp$/i)?.[1];
+      return width ? [{ source, width: Number(width) }] : [];
+    })
+    .sort((a, b) => a.width - b.width)
+    .map(({ source, width }) => `${source} ${width}w`)
+    .join(", ");
+}
+
 const productAngleImages = Object.entries(productImages).reduce(
   (images, [path, image]) => {
     const match = path.match(
-      /\/products\/([^/]+)\/(\d+)-(left|right|back)\.(?:jpg|webp)$/i,
+      /\/products\/([^/]+)\/(\d+)-(left|right|back)\.webp$/i,
     );
     if (!match) return images;
 
@@ -65,6 +52,18 @@ const productAngleImages = Object.entries(productImages).reduce(
   },
   {},
 );
+
+const productAngleImageSrcSets = Object.keys(productImages).reduce((sets, path) => {
+  const match = path.match(/\/products\/([^/]+)\/(\d+)-(left|right|back)\.webp$/i);
+  if (!match) return sets;
+
+  const productKey = `${match[1]}/${match[2]}`;
+  sets[productKey] = {
+    ...sets[productKey],
+    [match[3].toLowerCase()]: getProductImageSrcSet(path),
+  };
+  return sets;
+}, {});
 
 const productGroups = [
   { name: "Men", folder: "men", sizes: ["S", "M", "L", "XL", "XXL"] },
@@ -89,15 +88,15 @@ const imageProducts = productGroups.flatMap((group, groupIndex) =>
     .filter(
       ([path]) =>
         path.includes(`/products/${group.folder}/`) &&
-        /\/\d+\.(?:jpg|webp)$/i.test(path),
+        /\/\d+\.webp$/i.test(path),
     )
     .sort(([pathA], [pathB]) => {
-      const numberA = Number(pathA.match(/\/(\d+)\.(?:jpg|webp)$/i)?.[1]);
-      const numberB = Number(pathB.match(/\/(\d+)\.(?:jpg|webp)$/i)?.[1]);
+      const numberA = Number(pathA.match(/\/(\d+)\.webp$/i)?.[1]);
+      const numberB = Number(pathB.match(/\/(\d+)\.webp$/i)?.[1]);
       return numberA - numberB;
     })
     .map(([path, image]) => {
-      const productNumber = Number(path.match(/\/(\d+)\.(?:jpg|webp)$/i)[1]);
+      const productNumber = Number(path.match(/\/(\d+)\.webp$/i)[1]);
       const id =
         productNumber <= 10
           ? groupIndex * 10 + productNumber
@@ -110,6 +109,11 @@ const imageProducts = productGroups.flatMap((group, groupIndex) =>
         type: group.name,
         category: group.name,
         image,
+        imageSrcSet: getProductImageSrcSet(path),
+        imageSrcSets: {
+          front: getProductImageSrcSet(path),
+          ...(productAngleImageSrcSets[`${group.folder}/${productNumber}`] || {}),
+        },
         images: {
           front: image,
           ...(productAngleImages[`${group.folder}/${productNumber}`] || {}),

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, LockKeyhole } from "lucide-react";
-import logo from "../assets/logo.jpeg";
 
 export default function AdminLogin({ onLogin, initialError = "" }) {
   const [error, setError] = useState(initialError);
@@ -27,7 +26,7 @@ export default function AdminLogin({ onLogin, initialError = "" }) {
   return (
     <main className="admin-login-screen">
       <section className="admin-login-card">
-        <img className="admin-login-logo" src={logo} alt="Raja Garments" />
+        <img className="admin-login-logo" src="/logo.webp" alt="Raja Garments" />
         <span className="admin-overline">STORE OWNER</span>
         <h1>Admin sign in</h1>
         <p>Sign in with the owner credentials configured for this store.</p>

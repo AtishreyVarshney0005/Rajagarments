@@ -241,36 +241,6 @@ export async function getCustomerOrder(id, orderNumber) {
   return order;
 }
 
-export async function cancelCustomerOrder(id, orderNumber) {
-  const ownerId = customerId(id);
-  const order = (await (db.prepare(`
-    SELECT id, order_number, order_status, payment_status, gateway_payment_id
-    FROM orders WHERE order_number = ? AND customer_id = ?
-  `).get(text(orderNumber, "Order number", 40, true), ownerId)));
-  if (!order) {
-    const error = new Error("Order not found.");
-    error.code = "NOT_FOUND";
-    throw error;
-  }
-  if (!["New", "Processing"].includes(order.order_status)) {
-    const error = new Error("Only new or processing orders can be cancelled.");
-    error.code = "ORDER_NOT_CANCELLABLE";
-    throw error;
-  }
-  if (order.payment_status === "Paid") {
-    const error = new Error(order.gateway_payment_id
-      ? "A gateway refund must be completed before cancelling this paid order."
-      : "This order was paid manually. Contact support to request a cancellation and refund.");
-    error.code = "REFUND_REQUIRED";
-    throw error;
-  }
-  (await (db.prepare(`
-    UPDATE orders SET order_status = 'Cancelled', updated_at = datetime('now') WHERE id = ?
-  `).run(order.id)));
-  (await (addCustomerNotification(ownerId, "order", "Order cancelled", `Order ${order.order_number} was cancelled.`)));
-  return (await (getCustomerOrder(ownerId, order.order_number)));
-}
-
 export async function createCustomerRequest(id, { orderNumber, type, reason }) {
   const ownerId = customerId(id);
   const normalizedOrderNumber = text(orderNumber, "Order number", 40, true);

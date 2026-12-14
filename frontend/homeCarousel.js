@@ -1,13 +1,15 @@
-import festiveBanner from "./assets/crousel/C2.jpg";
-import eleganceBanner from "./assets/crousel/C3.jpg";
-import togetherBanner from "./assets/crousel/C4.jpg";
-import occasionBanner from "./assets/crousel/C5.jpg";
-import celebrationBanner from "./assets/crousel/C6.jpg";
+const heroImage = (name) => `/images/hero/${name}-1600.webp`;
+const heroImageSet = (name) => [
+  `/images/hero/${name}-640.webp 640w`,
+  `/images/hero/${name}-1024.webp 1024w`,
+  `/images/hero/${name}-1600.webp 1600w`,
+].join(", ");
 
 export const DEFAULT_CAROUSEL_SLIDES = [
   {
     id: "festive-favourites",
-    image: festiveBanner,
+    image: heroImage("festive"),
+    srcSet: heroImageSet("festive"),
     alt: "Model in a yellow festive outfit at an evening celebration",
     eyebrow: "FESTIVE FAVOURITES · RAJA GARMENTS",
     title: "Find your",
@@ -22,7 +24,8 @@ export const DEFAULT_CAROUSEL_SLIDES = [
   },
   {
     id: "everyday-elegance",
-    image: eleganceBanner,
+    image: heroImage("elegance"),
+    srcSet: heroImageSet("elegance"),
     alt: "Model in an elegant black embroidered outfit",
     eyebrow: "THE NEW SEASON · RAJA GARMENTS",
     title: "A little",
@@ -37,7 +40,8 @@ export const DEFAULT_CAROUSEL_SLIDES = [
   },
   {
     id: "made-for-moments",
-    image: togetherBanner,
+    image: heroImage("together"),
+    srcSet: heroImageSet("together"),
     alt: "Women sharing a festive moment in elegant outfits",
     eyebrow: "MADE FOR TOGETHERNESS",
     title: "Style to share",
@@ -52,7 +56,8 @@ export const DEFAULT_CAROUSEL_SLIDES = [
   },
   {
     id: "occasion-ready",
-    image: occasionBanner,
+    image: heroImage("occasion"),
+    srcSet: heroImageSet("occasion"),
     alt: "Models in red occasionwear with intricate embroidery",
     eyebrow: "THE RAJA FESTIVE EDIT",
     title: "Make every",
@@ -67,7 +72,8 @@ export const DEFAULT_CAROUSEL_SLIDES = [
   },
   {
     id: "celebrate-together",
-    image: celebrationBanner,
+    image: heroImage("celebration"),
+    srcSet: heroImageSet("celebration"),
     alt: "Friends celebrating together in traditional occasionwear",
     eyebrow: "A LITTLE MORE TO LOVE",
     title: "Celebrate",

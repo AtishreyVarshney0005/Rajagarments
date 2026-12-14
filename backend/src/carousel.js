@@ -149,5 +149,3 @@ export async function seedCarouselSlides(slides) {
   })));
   return (await (getCarouselSlides()));
 }
-
-export { MAX_IMAGE_BYTES };

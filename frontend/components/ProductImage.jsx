@@ -1,4 +1,12 @@
-export function ProductImage({ src, alt, className = "", loading = "lazy" }) {
+export function ProductImage({
+  src,
+  srcSet,
+  sizes,
+  alt,
+  className = "",
+  loading = "lazy",
+  fetchPriority,
+}) {
   return (
     <div
       className={`product-image ${className}`.trim()}
@@ -8,10 +16,12 @@ export function ProductImage({ src, alt, className = "", loading = "lazy" }) {
       {src ? (
         <img
           src={src}
+          srcSet={srcSet || undefined}
+          sizes={sizes}
           alt={alt}
           loading={loading}
           decoding="async"
-          fetchpriority={loading === "eager" ? "high" : undefined}
+          fetchpriority={fetchPriority}
         />
       ) : (
         <div className="product-image-placeholder" aria-hidden="true">

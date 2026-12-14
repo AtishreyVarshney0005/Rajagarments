@@ -11,6 +11,51 @@ function getProductColors(product) {
   return colors.filter((color) => color?.name && color?.hex);
 }
 
+function hasStaticImageOnly(product) {
+  const image = product.images?.front || product.image;
+  return Boolean(image && !product.video && !/\.gif(?:[?#]|$)/i.test(image));
+}
+
+function ProductMedia({ product, className, alt = "", loading = "lazy", sizes }) {
+  const source = product.video || product.images?.front || product.image;
+  const isVideo = Boolean(product.video) && !/\.(gif|webp)(?:[?#]|$)/i.test(product.video);
+  const poster = product.images?.front || product.image || undefined;
+  const srcSet = product.video
+    ? undefined
+    : source === product.image
+      ? product.imageSrcSet
+      : product.imageSrcSets?.front;
+
+  if (isVideo) {
+    return (
+      <video
+        className={className}
+        src={source}
+        poster={poster}
+        muted
+        autoPlay
+        loop
+        playsInline
+        preload="metadata"
+        aria-label={alt || undefined}
+        aria-hidden={alt ? undefined : "true"}
+      />
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      src={source}
+      srcSet={srcSet}
+      sizes={sizes}
+      alt={alt}
+      loading={loading}
+      decoding="async"
+    />
+  );
+}
+
 function ProductDialog({ product, onClose, onChangeProduct, addToCart }) {
   const colors = getProductColors(product);
   const [selectedColor, setSelectedColor] = useState(
@@ -19,7 +64,6 @@ function ProductDialog({ product, onClose, onChangeProduct, addToCart }) {
   const [selectedSize, setSelectedSize] = useState("M");
   const [added, setAdded] = useState(false);
   const stockStatus = stockStatusFor(product);
-  const image = product.images?.front || product.image;
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -65,7 +109,13 @@ function ProductDialog({ product, onClose, onChangeProduct, addToCart }) {
           <X aria-hidden="true" />
         </button>
         <div className="rack-dialog-image">
-          <img src={image} alt={product.name} />
+          <ProductMedia
+            product={product}
+            className="rack-dialog-media"
+            alt={`${product.name} product preview`}
+            sizes="(max-width: 760px) 100vw, 52vw"
+            loading="eager"
+          />
           <button
             className="rack-dialog-nav rack-dialog-prev"
             type="button"
@@ -148,12 +198,14 @@ function ProductDialog({ product, onClose, onChangeProduct, addToCart }) {
 }
 
 export default function InteractiveRack({ products, addToCart }) {
+  const hasProductMedia = (product) =>
+    Boolean(product.video || product.images?.front || product.image);
   const categoryPicks = ["Women", "Men", "Kids", "New Born"].flatMap((category) =>
-    products.filter((product) => product.category === category && product.image).slice(0, 2),
+    products.filter((product) => product.category === category && hasProductMedia(product)).slice(0, 2),
   );
   const rackProducts = [
     ...categoryPicks,
-    ...products.filter((product) => product.image && !categoryPicks.some((picked) => picked.id === product.id)),
+    ...products.filter((product) => hasProductMedia(product) && !categoryPicks.some((picked) => picked.id === product.id)),
   ].slice(0, 10);
   const [activeIndex, setActiveIndex] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -165,7 +217,6 @@ export default function InteractiveRack({ products, addToCart }) {
   const dragRef = useRef(null);
   const suppressClickRef = useRef(false);
   const hoverPreviewTimerRef = useRef(0);
-  const hangingGarmentAnimationsRef = useRef(new Map());
   const hoverPreviewAnchorRef = useRef(null);
   const hoverPreviewRef = useRef(null);
   const tapPreviewRef = useRef(false);
@@ -177,8 +228,6 @@ export default function InteractiveRack({ products, addToCart }) {
 
   useEffect(() => () => {
     window.clearTimeout(hoverPreviewTimerRef.current);
-    hangingGarmentAnimationsRef.current.forEach((animation) => animation.cancel());
-    hangingGarmentAnimationsRef.current.clear();
   }, []);
 
   const startRackDrag = (event) => {
@@ -276,21 +325,6 @@ export default function InteractiveRack({ products, addToCart }) {
         ),
       ),
     });
-  };
-
-  const startHangingGarmentRotation = (anchor) => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const garment = anchor.querySelector(".rack-garment-image");
-    if (!garment) return;
-    hangingGarmentAnimationsRef.current.get(garment)?.cancel();
-    const animation = garment.animate(
-      [
-        { transform: "perspective(1000px) rotateY(0deg)" },
-        { transform: "perspective(1000px) rotateY(-360deg)" },
-      ],
-      { duration: 9000, iterations: Infinity, easing: "linear" },
-    );
-    hangingGarmentAnimationsRef.current.set(garment, animation);
   };
 
   const showHoverPreview = (product, target, pinBelowHanger = false) => {
@@ -411,15 +445,10 @@ export default function InteractiveRack({ products, addToCart }) {
             const color = product.color?.hex || "#a99c8b";
             return (
               <button
-                className="rack-garment"
+                className={`rack-garment${hasStaticImageOnly(product) ? " has-static-image" : ""}`}
                 key={product.id}
                 type="button"
                 style={{ "--rack-index": index }}
-                onAnimationEnd={(event) => {
-                  if (event.animationName === "rack-garment-arrive") {
-                    startHangingGarmentRotation(event.currentTarget);
-                  }
-                }}
                 onClick={(event) => {
                   if (suppressClickRef.current) {
                     event.preventDefault();
@@ -451,7 +480,10 @@ export default function InteractiveRack({ products, addToCart }) {
               >
                 <span className="rack-hanger" aria-hidden="true"><i /></span>
                 <span className="rack-garment-image" style={{ "--garment-color": color }}>
-                  <img src={product.images?.front || product.image} alt="" loading="lazy" />
+                  <ProductMedia
+                    product={product}
+                    sizes="(max-width: 760px) 36vw, 20vw"
+                  />
                 </span>
                 <span className="rack-garment-copy">
                   <small>{product.category}</small>
@@ -480,9 +512,10 @@ export default function InteractiveRack({ products, addToCart }) {
           aria-hidden={!hoverPreviewVisible}
         >
           {hoverPreview && (
-            <img
-              src={hoverPreview.images?.front || hoverPreview.image}
-              alt={hoverPreview.name}
+            <ProductMedia
+              product={hoverPreview}
+              alt={`${hoverPreview.name} preview`}
+              sizes="(max-width: 760px) 70vw, 360px"
             />
           )}
         </div>,

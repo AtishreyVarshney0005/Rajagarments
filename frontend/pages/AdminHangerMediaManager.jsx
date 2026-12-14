@@ -1,110 +1,191 @@
-import { useEffect, useState } from "react";
-import { ImagePlus, UploadCloud } from "lucide-react";
-import hangerAnimation from "../assets/ai-hanger-collection.webp";
-import { uploadAdminAiHangerMedia } from "../adminApi.js";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, ImagePlus, Trash2, UploadCloud } from "lucide-react";
+import {
+  deleteAdminAiHangerMedia,
+  saveAdminAiHangerMediaOrder,
+  uploadAdminAiHangerMedia,
+} from "../adminApi.js";
 import "./AdminHangerMediaManager.css";
+
+const MAX_HANGER_GIF_BYTES = 8 * 1024 * 1024;
+const MAX_HANGER_GIFS = 10;
 
 function isGif(file) {
   return file.type === "image/gif" || /\.gif$/i.test(file.name);
 }
 
-function isSupportedAnimation(file) {
-  return isGif(file) || /\.(mp4|webm)$/i.test(file.name) ||
-    ["video/mp4", "video/webm"].includes(file.type);
-}
-
-export default function AdminHangerMediaManager({ media, onMediaChange }) {
-  const [file, setFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState("");
+export default function AdminHangerMediaManager({ media = [], onMediaChange }) {
+  const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    if (!file) {
-      setPreviewUrl("");
-      return undefined;
-    }
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
-  const selectFile = (event) => {
-    const selected = event.target.files?.[0] || null;
-    event.target.value = "";
-    setError("");
-    setNotice("");
-    if (!selected) return;
-    setFile(null);
-    const maxSize = isGif(selected) ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (!isSupportedAnimation(selected)) {
-      setError("Choose a GIF, MP4, or WebM animation.");
-    } else if (selected.size > maxSize) {
-      setError(`This file is larger than ${maxSize / 1024 / 1024} MB.`);
-    } else {
-      setFile(selected);
-    }
-  };
-
-  const upload = async () => {
-    if (!file || busy) return;
+  const runAction = async (action, successMessage) => {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const result = await uploadAdminAiHangerMedia(file);
+      const result = await action();
       onMediaChange(result.media);
-      setFile(null);
-      setNotice("Background removed and hanger animation updated.");
-    } catch (uploadError) {
-      setError(uploadError.message || "The animation could not be processed.");
+      setNotice(successMessage);
+      return true;
+    } catch (actionError) {
+      setError(actionError.message || "The hanger GIF could not be updated.");
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  const selectFiles = (event) => {
+    const selected = Array.from(event.target.files || []);
+    event.target.value = "";
+    setError("");
+    setNotice("");
+    setFiles([]);
+    if (!selected.length) return;
+    if (selected.length + media.length > MAX_HANGER_GIFS) {
+      setError(`The hanger section can contain up to ${MAX_HANGER_GIFS} GIFs.`);
+    } else if (selected.some((file) => !isGif(file))) {
+      setError("Choose GIF files only. Static images and videos are not supported.");
+    } else if (selected.some((file) => file.size > MAX_HANGER_GIF_BYTES)) {
+      setError("Each GIF must be no larger than 8 MB.");
+    } else {
+      setFiles(selected);
+    }
+  };
+
+  const upload = async () => {
+    if (!files.length || busy) return;
+    const uploaded = await runAction(
+      () => uploadAdminAiHangerMedia(files),
+      `${files.length} hanger ${files.length === 1 ? "GIF was" : "GIFs were"} uploaded.`,
+    );
+    if (uploaded) setFiles([]);
+  };
+
+  const replace = (gif, event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!isGif(file)) {
+      setError("Choose a GIF file. Static images and videos are not supported.");
+    } else if (file.size > MAX_HANGER_GIF_BYTES) {
+      setError("Each GIF must be no larger than 8 MB.");
+    } else {
+      runAction(
+        () => uploadAdminAiHangerMedia([file], gif.id),
+        "Hanger GIF replaced.",
+      );
+    }
+  };
+
+  const remove = (gif) => {
+    if (!window.confirm("Delete this hanger GIF?")) return;
+    runAction(() => deleteAdminAiHangerMedia(gif.id), "Hanger GIF deleted.");
+  };
+
+  const move = (index, offset) => {
+    const next = [...media];
+    const target = index + offset;
+    [next[index], next[target]] = [next[target], next[index]];
+    runAction(
+      () => saveAdminAiHangerMediaOrder(next.map((gif) => gif.id)),
+      "Hanger GIF order saved.",
+    );
   };
 
   return (
     <section className="admin-panel admin-hanger-panel">
       <div className="admin-panel-heading">
         <div>
-          <h2>AI hanger animation</h2>
-          <p>Upload an animation; the background is removed on this server before it is saved.</p>
+          <h2>Hanger GIFs</h2>
+          <p>Upload GIF animations to display on the storefront. Add up to 10 GIFs, each up to 8 MB.</p>
         </div>
       </div>
       <div className="admin-hanger-manager">
-        <div className="admin-hanger-preview">
-          {file && !isGif(file) ? (
-            <video src={previewUrl} muted autoPlay loop playsInline aria-label="Selected animation preview" />
-          ) : (
-            <img src={previewUrl || media || hangerAnimation} alt="Current AI hanger animation preview" />
-          )}
-        </div>
         <div className="admin-hanger-controls">
-          <p>GIF, MP4, or WebM · GIF up to 8 MB, video up to 25 MB · 15 seconds maximum</p>
           <label className="admin-secondary-button admin-hanger-file-button">
             <ImagePlus size={17} aria-hidden="true" />
-            {file ? file.name : "Choose animation"}
+            {files.length ? `${files.length} GIF${files.length === 1 ? "" : "s"} selected` : "Choose GIFs"}
             <input
               type="file"
-              accept=".gif,.mp4,.webm,image/gif,video/mp4,video/webm"
-              onChange={selectFile}
-              disabled={busy}
+              accept=".gif,image/gif"
+              multiple
+              onChange={selectFiles}
+              disabled={busy || media.length >= MAX_HANGER_GIFS}
             />
           </label>
+          {files.length > 0 && (
+            <p className="admin-hanger-selected-files">{files.map((file) => file.name).join(", ")}</p>
+          )}
           <button
             className="admin-primary-button"
             type="button"
             onClick={upload}
-            disabled={!file || busy}
+            disabled={!files.length || busy}
           >
             <UploadCloud size={17} aria-hidden="true" />
-            {busy ? "Removing background..." : "Remove background & update"}
+            {busy ? "Saving..." : "Upload GIFs"}
           </button>
           {error && <p className="admin-form-error" role="alert">{error}</p>}
           {notice && <p className="admin-hanger-notice" role="status">{notice}</p>}
-          {busy && <p className="admin-hanger-progress" role="status">Processing locally can take a few minutes for a longer animation.</p>}
+          {media.length >= MAX_HANGER_GIFS && <p>Maximum of {MAX_HANGER_GIFS} GIFs reached.</p>}
         </div>
+        {media.length ? (
+          <div className="admin-hanger-list">
+            {media.map((gif, index) => (
+              <article className="admin-hanger-item" key={gif.id}>
+                <div className="admin-hanger-preview">
+                  <img src={gif.url} alt={`Hanger GIF ${index + 1} preview`} />
+                </div>
+                <div className="admin-hanger-item-actions">
+                  <span>GIF {index + 1}</span>
+                  <label className="admin-secondary-button" aria-label={`Replace GIF ${index + 1}`}>
+                    Replace
+                    <input
+                      type="file"
+                      accept=".gif,image/gif"
+                      onChange={(event) => replace(gif, event)}
+                      disabled={busy}
+                    />
+                  </label>
+                  <button
+                    className="admin-secondary-button"
+                    type="button"
+                    onClick={() => move(index, -1)}
+                    disabled={busy || index === 0}
+                    aria-label={`Move GIF ${index + 1} up`}
+                  >
+                    <ArrowUp size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="admin-secondary-button"
+                    type="button"
+                    onClick={() => move(index, 1)}
+                    disabled={busy || index === media.length - 1}
+                    aria-label={`Move GIF ${index + 1} down`}
+                  >
+                    <ArrowDown size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="admin-secondary-button"
+                    type="button"
+                    onClick={() => remove(gif)}
+                    disabled={busy}
+                    aria-label={`Delete GIF ${index + 1}`}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="admin-hanger-empty" role="status">
+            No hanger GIFs uploaded. Choose GIFs to add them to the storefront.
+          </div>
+        )}
       </div>
     </section>
   );

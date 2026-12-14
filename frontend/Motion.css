@@ -29,7 +29,7 @@ html {
   }
 }
 
-.app > main {
+.app > main:not(.store-home-page) {
   animation: motion-page-enter .42s cubic-bezier(.2, .7, .25, 1) backwards;
 }
 

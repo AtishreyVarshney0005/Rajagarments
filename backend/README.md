@@ -58,19 +58,17 @@ Use Razorpay test credentials for development and live credentials only in the p
 
 Customers must sign in and save a delivery address before placing a Cash on Delivery order. Coupon codes are managed in the Admin **Coupons & offers** section and are revalidated by the backend at checkout. The support workflow uses persistent tickets. Invoices download as HTML files that can be printed or saved as PDF from a browser.
 
-## AI animation background removal
+## Product animations and videos
 
-In Admin, GIF product images and GIF/MP4/WebM product media are processed automatically. The **AI hanger media** section also lets the owner replace the storefront hanger animation. Processing runs locally in the backend; uploaded media is not sent to a third-party background-removal service. Processed animations are saved as transparent WebP and stored with the product uploads.
+Product GIFs and MP4/WebM videos are uploaded without AI background removal. Animated GIFs and videos keep their animation and original background; ordinary still product images continue to be optimized for storefront display. The **Hanger GIFs** Admin section manages the GIF animations shown on the storefront.
 
-GIF uploads are limited to 8 MB, video uploads to 25 MB, and animations to 15 seconds (120 frames at 8 fps). Frames are resized to at most 512 pixels before inference. Longer animations or unsupported/corrupt media are rejected rather than silently truncated. Ordinary still product images keep their existing behavior.
-
-The local inference dependency, `@imgly/background-removal-node`, is licensed under AGPL-3.0. Review and comply with its license obligations before making this network-accessible backend available; use a separately licensed commercial option if AGPL terms are unsuitable.
+GIF uploads are limited to 8 MB and MP4/WebM video uploads to 25 MB.
 
 ## Data locations
 
 - SQLite database: `database/raja-garments.sqlite`
 - Uploaded carousel images: `backend/uploads/carousel/`
-- Uploaded product images and processed animations: `backend/uploads/products/` (up to 7 images per product, 8 MB per image)
+- Uploaded product images, GIFs, and videos: `backend/uploads/products/` (up to 7 images per product, 8 MB per image)
 - Private customer profile photos: `backend/private/customer-avatars/` (served only to the signed-in owner)
 
 Back up these locations together. Set `DATABASE_PATH` and `UPLOADS_PATH` in `.env` to override them.

@@ -10,6 +10,8 @@ export default function ProductCard({
   addToCart,
   toggleWishlist,
   isWishlisted,
+  imageLoading = "lazy",
+  imagePriority = false,
 }) {
   const [added, setAdded] = useState(false);
   const [isImageHovered, setIsImageHovered] = useState(false);
@@ -69,7 +71,14 @@ export default function ProductCard({
           onMouseLeave={stopImagePreview}
           aria-label={`View ${product.name}`}
         >
-          <ProductImage src={displayedImage} alt={product.name} />
+          <ProductImage
+            src={displayedImage}
+            srcSet={displayedImage === product.image ? product.imageSrcSet : undefined}
+            sizes="(max-width: 720px) 50vw, 25vw"
+            alt={product.name}
+            loading={imageLoading}
+            fetchpriority={imagePriority ? "high" : undefined}
+          />
         </button>
         <span className="store-product-discount">{discount(product)}% OFF</span>
         <button

@@ -87,8 +87,6 @@ export const submitCustomerReview = (details) =>
   request("/api/customer/reviews", { method: "POST", body: details });
 export const createCustomerCheckoutOrder = (details) =>
   request("/api/customer/checkout/orders", { method: "POST", body: details });
-export const verifyCustomerCheckout = (details) =>
-  request("/api/customer/checkout/verify", { method: "POST", body: details });
 export const cancelCustomerOrder = (orderNumber) =>
   request(`/api/customer/orders/${encodeURIComponent(orderNumber)}/cancel`, { method: "POST", body: {} });
 export const getAdminCustomerRequests = () => request("/api/admin/customer-requests");
@@ -110,15 +108,17 @@ export const getProductReviews = (productId) => request(`/api/storefront/product
 export const getStorefrontCatalog = () => request("/api/storefront/catalog");
 export const getStorefrontCarousel = () => request("/api/storefront/carousel");
 export const getStorefrontAiHangerMedia = () => request("/api/storefront/ai-hanger/media");
-export const getAdminProducts = () => request("/api/admin/products");
-export const getAdminCategories = () => request("/api/admin/categories");
-export const getAdminOrders = () => request("/api/admin/orders");
 export const getAdminCustomers = () => request("/api/admin/customers");
 export const getAdminSummary = () => request("/api/admin/summary");
-export const getAdminCarousel = () => request("/api/admin/carousel");
 
 export const saveAdminProducts = (products) =>
   request("/api/admin/products", { method: "PUT", body: { products } });
+
+export const createAdminProduct = (product) =>
+  request("/api/admin/products", { method: "POST", body: product });
+
+export const updateAdminProduct = (id, product) =>
+  request(`/api/admin/products/${id}`, { method: "PUT", body: product });
 
 export const uploadAdminProductImage = (file) => {
   const formData = new FormData();
@@ -132,11 +132,20 @@ export const uploadAdminProductMedia = (file) => {
   return request("/api/admin/products/media", { method: "POST", body: formData, formData: true });
 };
 
-export const uploadAdminAiHangerMedia = (file) => {
+export const uploadAdminAiHangerMedia = (files, replaceId) => {
   const formData = new FormData();
-  formData.append("media", file, file.name || "ai-hanger-media");
-  return request("/api/admin/ai-hanger/media", { method: "POST", body: formData, formData: true });
+  (Array.isArray(files) ? files : [files]).forEach((file) => {
+    formData.append("media", file, file.name || "hanger.gif");
+  });
+  const path = replaceId
+    ? `/api/admin/ai-hanger/media/${encodeURIComponent(replaceId)}`
+    : "/api/admin/ai-hanger/media";
+  return request(path, { method: replaceId ? "PUT" : "POST", body: formData, formData: true });
 };
+export const deleteAdminAiHangerMedia = (id) =>
+  request(`/api/admin/ai-hanger/media/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const saveAdminAiHangerMediaOrder = (ids) =>
+  request("/api/admin/ai-hanger/media/order", { method: "PUT", body: { ids } });
 
 export const saveAdminCategories = (categories) =>
   request("/api/admin/categories", { method: "PUT", body: { categories } });

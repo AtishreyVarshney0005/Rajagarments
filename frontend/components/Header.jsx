@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import "./Header.css";
-import logo from "../assets/logo.jpeg";
 import { inr } from "../data.js";
 import { ProductImage } from "./ProductImage.jsx";
 import { Heart, Menu, Search, ShoppingBag, UserRound, X } from "lucide-react";
@@ -128,7 +127,7 @@ export default function Header({ go, cartCount, wishCount, products, customer, o
           onClick={() => navigate("/")}
           aria-label="Raja Garments home"
         >
-          <img className="brand-logo" src={logo} alt="" />
+          <img className="brand-logo" src="/logo.webp" alt="" />
           <span className="brand-copy">
 
           </span>
