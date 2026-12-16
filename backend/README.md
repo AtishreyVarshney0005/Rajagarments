@@ -22,7 +22,7 @@ npm run hash-password
 Paste the printed `ADMIN_PASSWORD_HASH` value into `backend/.env`. Choose a unique `ADMIN_USER_ID` there as well. The password itself is never written to a file. Do not commit `.env`.
 
 The default `APP_ORIGIN` is `http://127.0.0.1:5173`; open the storefront using that exact address. Set `APP_ORIGIN` to the deployed storefront origin in production. Production must use HTTPS so session cookies are marked `Secure`.
-The public XML sitemap is served at `/sitemap.xml` and uses `APP_ORIGIN` for the storefront and catalog product URLs.
+The public XML sitemap is served at `/sitemap.xml` and uses `APP_ORIGIN` for the storefront, catalog category, and product URLs. `/robots.txt` points crawlers to the sitemap.
 
 ## Run locally
 
@@ -38,7 +38,7 @@ Set-Location frontend
 npm run dev -- --host 127.0.0.1
 ```
 
-Open `http://127.0.0.1:5173/admin`. On the first owner sign-in, the existing storefront catalogue and default carousel are imported once into SQLite. Later edits are stored on the server and appear for all storefront visitors.
+Open `http://127.0.0.1:5173/admin`. On the first owner sign-in, the existing storefront catalogue, original hanger garments, and default carousel are imported once into the database. Original hanger images appear as unpublished drafts until you add their real product details and publish them. Later edits are stored on the server and stay synchronized with the storefront and clothing rail.
 
 Store customers can create an account or sign in from the account icon. My Account supports customer-specific profile photos, name/email/mobile/date-of-birth and password updates, saved delivery addresses, customer-linked order and payment history, order cancellation, downloadable HTML invoices, saved wishlist and recently viewed products, coupons, notifications, verified-purchase reviews, return/exchange requests, and support tickets. Email changes require the current password. Profile and order contact changes are synchronized with the Admin customer directory and linked orders; support ticket replies and order/request changes made in Admin are reflected in the customer account.
 

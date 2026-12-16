@@ -1,6 +1,6 @@
 :root {
   --navy: #000000;
-  --gold: #8d5d4b;
+  --accent: #000000;
   --red: #000000;
   --line: #e8e1de;
   --ink: #211b1b;
@@ -652,7 +652,7 @@
   font-weight: 500;
 }
 .product-reviews-heading > strong > span {
-  color: #a77a4b;
+  color: #000000;
   font-family: "DM Sans", sans-serif;
   font-size: 16px;
 }
@@ -930,7 +930,7 @@
 }
 
 :root {
-  --gold: #000000;
+  --accent: #000000;
   --red: #000000;
 }
 

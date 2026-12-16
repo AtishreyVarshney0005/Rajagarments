@@ -9,6 +9,14 @@ import {
 import { DEFAULT_CAROUSEL_SLIDES } from "../homeCarousel.js";
 import "./HomePage.css";
 
+const marqueeItems = [
+  "DROP 01",
+  "300 PIECES PER COLOUR",
+  "NO RESTOCKS",
+  "8.5 OZ COTTON",
+  "SHIPS WORLDWIDE",
+];
+
 export default function HomeHero({
   go,
   carouselSlides = DEFAULT_CAROUSEL_SLIDES,
@@ -56,6 +64,7 @@ export default function HomeHero({
   };
 
   return (
+    <>
     <section
       className={`store-home-hero store-home-carousel copy-${currentSlide.copySide}`}
       aria-label="Featured collections"
@@ -151,5 +160,19 @@ export default function HomeHero({
         </button>
       </div>
     </section>
+    <div className="marquee marquee--hero" aria-hidden="true">
+      <div className="marquee__track">
+        {Array.from({ length: 4 }, (_, repetition) => (
+          <span className="marquee__set" key={repetition}>
+            {marqueeItems.map((item) => (
+              <span className="marquee__item" key={item}>
+                {item}<i>•</i>
+              </span>
+            ))}
+          </span>
+        ))}
+      </div>
+    </div>
+    </>
   );
 }

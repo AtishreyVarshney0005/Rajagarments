@@ -212,6 +212,9 @@
 .admin-product-form label, .admin-product-image-field { display: grid; gap: 6px; color: #56625b; font-size: 10px; font-weight: 600; }
 .admin-product-form input, .admin-product-form select { width: 100%; height: 37px; padding: 0 10px; border: 1px solid #e2e7e1; border-radius: 4px; background: #fff; color: #344039; font-size: 11px; outline: none; }
 .admin-product-form input:focus, .admin-product-form select:focus { border-color: #8eaa94; box-shadow: 0 0 0 2px rgba(90,128,100,.1); }
+.admin-product-form .admin-publish-toggle { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.admin-product-form .admin-publish-toggle input { width: 15px; height: 15px; flex: 0 0 auto; margin: 0; accent-color: #356b55; }
+.admin-draft-guidance { margin: 0; padding: 10px 12px; border: 1px solid #eee5d3; border-radius: 4px; background: #fbf8f0; color: #71684e; font-size: 10px; line-height: 1.55; }
 .admin-variant-field { display: grid; gap: 8px; color: #56625b; font-size: 10px; font-weight: 600; }
 .admin-color-options { display: flex; flex-wrap: wrap; gap: 7px; }
 .admin-color-option { display: inline-flex !important; min-height: 34px; align-items: center; gap: 6px !important; padding: 5px 8px; border: 1px solid #e2e7e1; border-radius: 4px; background: #fff; color: #344039 !important; cursor: pointer; }
@@ -828,6 +831,58 @@
 .admin-coupon-active { display: flex !important; grid-template-columns: auto 1fr; align-items: center; justify-self: start; }
 .admin-data-page td textarea { width: 220px; min-height: 70px; resize: vertical; }
 .admin-data-page td input { display: block; margin-top: 6px; }
+.admin-data-panel .admin-support-table {
+  min-width: 980px;
+  table-layout: fixed;
+}
+.admin-support-table th:nth-child(1),
+.admin-support-table td:nth-child(1) { width: 22%; }
+.admin-support-table th:nth-child(2),
+.admin-support-table td:nth-child(2) { width: 38%; }
+.admin-support-table th:nth-child(3),
+.admin-support-table td:nth-child(3) { width: 31%; }
+.admin-support-table th:nth-child(4),
+.admin-support-table td:nth-child(4) { width: 9%; }
+.admin-support-table td { vertical-align: top; }
+.admin-data-page .admin-support-table td > strong {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  white-space: normal;
+}
+.admin-data-page .admin-support-table td:first-child small {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.admin-data-page .admin-support-table .admin-support-message {
+  margin-top: 7px;
+  color: #78827e;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.admin-support-controls {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+.admin-data-page .admin-support-controls select {
+  width: 100%;
+}
+.admin-data-page .admin-support-controls textarea {
+  display: block;
+  width: 100%;
+  min-height: 100px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.admin-support-table td:last-child {
+  text-align: right;
+}
+.admin-support-table .admin-row-action-button {
+  min-width: 58px;
+}
 .admin-row-action-button { min-height: 32px; padding: 6px 10px; border: 1px solid #dfe5df; border-radius: 4px; background: #fff; color: #303632; font: inherit; font-size: 12px; font-weight: 600; }
 .admin-row-action-button:hover { background: #f0f1ef; }
 .admin-order-status-control { display: grid; min-width: 132px; gap: 6px; }

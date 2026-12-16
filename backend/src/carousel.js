@@ -26,9 +26,9 @@ function normalizeSlide(slide, index, uploadedImages) {
     throw new Error("Each carousel slide needs a valid image.");
   }
   if (!/^https?:\/\//i.test(image) &&
-      !/^\/(?:assets|src\/assets)\/[A-Za-z0-9_./-]+$/.test(image) &&
+      !/^\/(?:assets|src\/assets|images)\/[A-Za-z0-9_./-]+$/.test(image) &&
       !/^\/uploads\/carousel\/[a-f0-9-]+\.(?:jpg|png|webp|gif|avif)$/i.test(image)) {
-    throw new Error("Carousel images must use an http(s) URL or a managed image path.");
+    throw new Error("Carousel images must use an http(s) URL or a valid storefront image path.");
   }
 
   const metadata = { ...slide };

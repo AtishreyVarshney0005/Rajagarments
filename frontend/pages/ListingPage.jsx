@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  Grid2X2,
+  List,
   Search,
   SlidersHorizontal,
   X,
@@ -77,6 +79,7 @@ export default function ListingPage({
   const [sort, setSort] = useState(() =>
     sortModes.includes(initialSort) ? initialSort : "popularity",
   );
+  const [viewMode, setViewMode] = useState("grid");
   const [draftFilters, setDraftFilters] = useState(() =>
     initialFilters(initialCategory, minPrice, maxPrice, selectedDiscount),
   );
@@ -170,36 +173,6 @@ export default function ListingPage({
 
   return (
     <main className="store-listing-page">
-      <nav className="store-listing-breadcrumb" aria-label="Breadcrumb">
-        <button type="button" onClick={() => go("/")}>Home</button>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">Shop</span>
-      </nav>
-
-      <header className="store-listing-heading">
-        <div>
-          <p className="store-section-eyebrow">THE RAJA COLLECTION</p>
-          <h1>
-            {initialQuery
-              ? "Find your style"
-              : appliedFilters.discount
-                ? `${appliedFilters.discount}% off styles`
-                : initialCategory
-                  ? `${initialCategory} collection`
-                  : "Shop all styles"}
-          </h1>
-          <p>Thoughtful everyday favourites and occasion-ready pieces.</p>
-        </div>
-        <span className="store-listing-count">{products.length} styles</span>
-      </header>
-
-      {products.length > 0 && (
-        <InteractiveRack
-          products={products}
-          addToCart={addToCart}
-        />
-      )}
-
       <div className="store-catalogue">
         {filtersOpen && (
           <button
@@ -368,6 +341,26 @@ export default function ListingPage({
               </select>
               <ChevronDown aria-hidden="true" />
             </label>
+            <div className="store-view-toggle" role="group" aria-label="Product layout">
+              <button
+                type="button"
+                className={viewMode === "grid" ? "is-active" : ""}
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                onClick={() => setViewMode("grid")}
+              >
+                <Grid2X2 aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={viewMode === "list" ? "is-active" : ""}
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+              >
+                <List aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="store-results-summary">
@@ -382,7 +375,7 @@ export default function ListingPage({
           </div>
 
           {products.length ? (
-            <div className="store-product-grid">
+            <div className={`store-product-grid${viewMode === "list" ? " is-list-view" : ""}`}>
               {visibleProducts.map((product, index) => (
                 <ProductCard
                   key={product.id}
@@ -415,6 +408,12 @@ export default function ListingPage({
           )}
         </section>
       </div>
+      {products.length > 0 && (
+        <InteractiveRack
+          products={products}
+          addToCart={addToCart}
+        />
+      )}
     </main>
   );
 }

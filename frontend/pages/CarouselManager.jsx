@@ -103,10 +103,15 @@ function CarouselSlideEditor({ slide, onClose, onSave }) {
     };
 
     setSaving(true);
-    const saved = await onSave(nextSlide);
-    setSaving(false);
-    if (saved) onClose();
-    else setError("The image could not be saved in this browser. Check storage availability and try again.");
+    try {
+      const saved = await onSave(nextSlide);
+      if (saved) onClose();
+      else setError("Carousel changes could not be saved. Please try again.");
+    } catch (saveError) {
+      setError(saveError.message || "Carousel changes could not be saved. Please try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -253,8 +258,8 @@ export default function CarouselManager({ slides, onSlidesChange }) {
       return saved;
     } catch (saveError) {
       console.error("Could not save carousel image.", saveError);
-      setNotice("Carousel changes could not be saved. Please try again.");
-      return false;
+      setNotice(`Carousel changes could not be saved: ${saveError.message || "Please try again."}`);
+      throw saveError;
     }
   };
 

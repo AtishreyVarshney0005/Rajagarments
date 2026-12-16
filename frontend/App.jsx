@@ -1,14 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import "./App.css";
 import Footer from "./components/Footer.jsx";
 import Header from "./components/Header.jsx";
 import HomeHero from "./pages/HomeHero.jsx";
-import { SHIRTS } from "./data.js";
+import { isStorefrontProduct, SHIRTS } from "./data.js";
+import { HANGER_BOOTSTRAP_PRODUCTS } from "./hangerSeedProducts.js";
 import { DEFAULT_CAROUSEL_SLIDES } from "./homeCarousel.js";
 import {
   getStorefrontCatalog,
   getStorefrontCarousel,
-  getStorefrontAiHangerMedia,
   getCurrentCustomer,
   getCustomerAccountData,
   loginCustomer,
@@ -25,6 +25,7 @@ import "./Motion.css";
 
 const CartPage = lazy(() => import("./pages/CartPage.jsx"));
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
+const Rail = lazy(() => import("./components/Rail.jsx"));
 const ListingPage = lazy(() => import("./pages/ListingPage.jsx"));
 const ProductPage = lazy(() => import("./pages/ProductPage.jsx"));
 const WishlistPage = lazy(() => import("./pages/WishlistPage.jsx"));
@@ -35,6 +36,7 @@ const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 
 const LOCAL_PRODUCTS_BY_ID = new Map(SHIRTS.map((product) => [product.id, product]));
 const LOCAL_CAROUSEL_BY_ID = new Map(DEFAULT_CAROUSEL_SLIDES.map((slide) => [slide.id, slide]));
+const RAIL_CATEGORIES = new Set(["Men", "Women", "Kids", "New Born"]);
 
 function getLocalWishlist() {
   try {
@@ -92,6 +94,7 @@ function resolveBundledCarouselImages(slides) {
 
 function getPage(path) {
   if (path === "/admin") return "admin";
+  if (path === "/rail") return "rail";
   if (path === "/cart") return "cart";
   if (path === "/order-success") return "order-success";
   if (path === "/wishlist") return "wishlist";
@@ -108,35 +111,51 @@ export default function App() {
   );
   const [cart, setCart] = useState([]);
   const [wishlist, setWishlist] = useState(getLocalWishlist);
-  const [products, setProducts] = useState(SHIRTS);
+  const [products, setProducts] = useState([]);
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
   const [homeContentReady, setHomeContentReady] = useState(false);
-  const [aiHangerMedia, setAiHangerMedia] = useState([]);
   const [customer, setCustomer] = useState(null);
   const [appError, setAppError] = useState("");
-
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const storefrontProducts = useMemo(
+    () => products.filter(isStorefrontProduct),
+    [products],
+  );
   useEffect(() => {
     let active = true;
-    Promise.all([getStorefrontCatalog(), getStorefrontCarousel()])
-      .then(([catalog, slides]) => {
+    getStorefrontCatalog()
+      .then((catalog) => {
         if (!active) return;
-        if (Array.isArray(catalog.products) && catalog.products.length) {
-          const resolvedProducts = resolveBundledProductImages(catalog.products);
-          setProducts(resolvedProducts);
+        if (!Array.isArray(catalog.products)) {
+          throw new Error("The storefront catalogue response is invalid.");
+        }
+        const resolvedProducts = resolveBundledProductImages(catalog.products);
+        setProducts(resolvedProducts);
+        if (resolvedProducts.length) {
           const availableIds = new Set(resolvedProducts.map((product) => product.id));
           setWishlist((current) => current.filter((id) => availableIds.has(id)));
         }
-        if (Array.isArray(slides) && slides.length) {
-          setCarouselSlides(resolveBundledCarouselImages(slides));
-        }
+        setCatalogLoaded(true);
       })
-      .catch((error) => console.error("Could not load storefront data from the backend.", error));
+      .catch((error) => {
+        if (!active) return;
+        console.error("Could not load the storefront catalogue.", error);
+        setAppError(`The storefront catalogue could not be loaded: ${error.message}`);
+        setCatalogLoaded(true);
+      });
+    getStorefrontCarousel()
+      .then((slides) => {
+        if (!active || !Array.isArray(slides) || !slides.length) return;
+        setCarouselSlides(resolveBundledCarouselImages(slides));
+      })
+      .catch((error) => console.error("Could not load the storefront carousel.", error));
     return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
+    if (!catalogLoaded) return undefined;
     let active = true;
     getCurrentCustomer()
       .then(async ({ customer: currentCustomer }) => {
@@ -144,10 +163,11 @@ export default function App() {
         const account = await getCustomerAccountData();
         if (!active) return;
         const savedIds = getLocalWishlist();
-        const availableIds = new Set(products.map((product) => product.id));
+        const availableIds = new Set(storefrontProducts.map((product) => product.id));
         const ids = [...new Set([
-          ...account.wishlist.map((product) => product.id),
-          ...savedIds.filter((id) => availableIds.has(id)),
+          ...account.wishlist.map((product) => product.id)
+            .filter((id) => !storefrontProducts.length || availableIds.has(id)),
+          ...savedIds.filter((id) => !storefrontProducts.length || availableIds.has(id)),
         ])];
         if (ids.length !== account.wishlist.length) await saveCustomerWishlist(ids);
         if (!active) return;
@@ -158,7 +178,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalogLoaded, storefrontProducts]);
 
   useEffect(() => {
     try {
@@ -223,21 +243,24 @@ export default function App() {
   const searchQuery = searchParams.get("q") || "";
   const showAllProducts = searchParams.get("all") === "1";
   const selectedCategory = searchParams.get("category") || "";
+  const isRailCategory = RAIL_CATEGORIES.has(selectedCategory);
   const selectedDiscount = searchParams.get("off") || "";
   const completedOrderNumber = searchParams.get("order") || "";
   const initialSort = searchParams.get("sort") || "";
   const page = getPage(pathname);
+  const isAuthPage = page === "account" && !customer;
   const productId = Number(pathname.split("/").pop());
-  const product = products.find((shirt) => shirt.id === productId) || products[0];
-  const wishlistItems = products.filter((shirt) => wishlist.includes(shirt.id));
+  const product = storefrontProducts.find((shirt) => shirt.id === productId) || storefrontProducts[0] || null;
+  const wishlistItems = storefrontProducts.filter((shirt) => wishlist.includes(shirt.id));
 
   useEffect(() => {
     const titles = {
       home: "Raja Garments | Premium Family Clothing in Sira, Karnataka",
+      rail: `${selectedCategory || "Clothing"} Rail | Raja Garments`,
       products: selectedCategory
         ? `${selectedCategory} Clothing | Raja Garments`
         : "Shop Family Clothing | Raja Garments",
-      product: `${product.name} | Raja Garments`,
+      product: product ? `${product.name} | Raja Garments` : "Product | Raja Garments",
       cart: "Shopping Bag | Raja Garments",
       checkout: "Checkout | Raja Garments",
       account: "Your Account | Raja Garments",
@@ -246,17 +269,23 @@ export default function App() {
       admin: "Admin | Raja Garments",
     };
     document.title = titles[page] || titles.home;
-    const description = page === "product"
+    const description = page === "product" && product
       ? product.description || `Shop ${product.name} from the Raja Garments ${product.category} collection.`
+      : page === "product"
+        ? "Browse the latest clothing collection at Raja Garments."
       : page === "products"
         ? `Shop ${selectedCategory ? `${selectedCategory.toLowerCase()} ` : ""}clothing and discover everyday favourites and occasionwear at Raja Garments.`
+        : page === "rail"
+          ? `Explore the ${selectedCategory.toLowerCase()} clothing rail at Raja Garments.`
         : "Discover thoughtfully selected clothing for the whole family at Raja Garments in Sira, Karnataka. Shop everyday favourites and occasionwear with easy returns and secure checkout.";
     document.querySelector('meta[name="description"]').content = description.slice(0, 160);
     document.querySelector('meta[property="og:title"]').content = document.title;
     document.querySelector('meta[property="og:description"]').content = description.slice(0, 160);
     const canonicalPath = page === "products" && selectedCategory
       ? `/products?category=${encodeURIComponent(selectedCategory)}`
-      : pathname;
+      : page === "rail" && isRailCategory
+        ? `/rail?category=${encodeURIComponent(selectedCategory)}`
+        : pathname;
     const canonicalUrl = new URL(canonicalPath, window.location.origin).href;
     document.querySelector('link[rel="canonical"]').href = canonicalUrl;
     document.querySelector('meta[property="og:url"]').content = canonicalUrl;
@@ -264,21 +293,7 @@ export default function App() {
       ["cart", "checkout", "account", "wishlist", "order-success", "admin"].includes(page)
         ? "noindex, nofollow"
         : "index, follow";
-  }, [page, pathname, product.id, product.name, product.description, product.category, selectedCategory]);
-
-  useEffect(() => {
-    if (page !== "admin") return undefined;
-    let active = true;
-    getStorefrontAiHangerMedia()
-      .then(({ media }) => {
-        if (active) setAiHangerMedia(media || null);
-      })
-      .catch((error) => console.error("Could not load AI hanger media from the backend.", error));
-
-    return () => {
-      active = false;
-    };
-  }, [page]);
+  }, [isRailCategory, page, pathname, product?.id, product?.name, product?.description, product?.category, selectedCategory]);
 
   const addToCart = (item) => {
     setCart((items) => [...items, { ...item, lineId: `${item.id}-${Date.now()}` }]);
@@ -321,9 +336,12 @@ export default function App() {
     try {
       const account = await getCustomerAccountData();
       const localIds = getLocalWishlist();
-      const availableIds = new Set(products.map((product) => product.id));
+      const availableIds = new Set(storefrontProducts.map((product) => product.id));
       const remoteIds = account.wishlist.map((product) => product.id);
-      const ids = [...new Set([...remoteIds, ...localIds.filter((id) => availableIds.has(id))])];
+      const ids = [...new Set([
+        ...remoteIds.filter((id) => !storefrontProducts.length || availableIds.has(id)),
+        ...localIds.filter((id) => availableIds.has(id)),
+      ])];
       if (ids.length !== remoteIds.length) await saveCustomerWishlist(ids);
       setWishlist(ids);
       setCustomer(account.customer || result.customer);
@@ -338,9 +356,12 @@ export default function App() {
     try {
       const account = await getCustomerAccountData();
       const localIds = getLocalWishlist();
-      const availableIds = new Set(products.map((product) => product.id));
+      const availableIds = new Set(storefrontProducts.map((product) => product.id));
       const remoteIds = account.wishlist.map((product) => product.id);
-      const ids = [...new Set([...remoteIds, ...localIds.filter((id) => availableIds.has(id))])];
+      const ids = [...new Set([
+        ...remoteIds.filter((id) => !storefrontProducts.length || availableIds.has(id)),
+        ...localIds.filter((id) => availableIds.has(id)),
+      ])];
       if (ids.length !== remoteIds.length) await saveCustomerWishlist(ids);
       setWishlist(ids);
       setCustomer(account.customer || result.customer);
@@ -420,14 +441,21 @@ export default function App() {
       <Suspense fallback={<main className="app-route-loading" aria-busy="true" />}>
         <AdminPage
           products={products}
+          bootstrapProducts={SHIRTS}
+          bootstrapHangerProducts={HANGER_BOOTSTRAP_PRODUCTS}
           onProductsChange={saveProducts}
           onProductSave={saveProduct}
           carouselSlides={carouselSlides}
           onCarouselSlidesChange={saveCarousel}
-          onProductsLoaded={(loadedProducts) => setProducts(resolveBundledProductImages(loadedProducts))}
+          onProductsLoaded={(loadedProducts) => {
+            const resolvedProducts = resolveBundledProductImages(loadedProducts);
+            setProducts(resolvedProducts);
+            const availableIds = new Set(resolvedProducts
+              .filter(isStorefrontProduct)
+              .map((product) => product.id));
+            setWishlist((current) => current.filter((id) => availableIds.has(id)));
+          }}
           onCarouselLoaded={(loadedSlides) => setCarouselSlides(resolveBundledCarouselImages(loadedSlides))}
-          aiHangerMedia={aiHangerMedia}
-          onAiHangerMediaChange={setAiHangerMedia}
           go={navigate}
         />
       </Suspense>
@@ -435,15 +463,17 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <Header
-        go={navigate}
-        customer={customer}
-        onLogout={signOutCustomer}
-        products={products}
-        cartCount={cart.reduce((count, item) => count + (item.quantity || 1), 0)}
-        wishCount={wishlist.length}
-      />
+    <div className={`app${isAuthPage ? " account-auth" : ""}`}>
+      {!isAuthPage && (
+        <Header
+          go={navigate}
+          customer={customer}
+          onLogout={signOutCustomer}
+          products={storefrontProducts}
+          cartCount={cart.reduce((count, item) => count + (item.quantity || 1), 0)}
+          wishCount={wishlist.length}
+        />
+      )}
       {appError && <p className="app-account-error" role="alert">{appError}<button type="button" onClick={() => setAppError("")} aria-label="Dismiss error">×</button></p>}
       {page === "home" && (
         <main className="store-home-page">
@@ -456,7 +486,6 @@ export default function App() {
             <Suspense fallback={null}>
               <HomePage
                 go={navigate}
-                products={products}
                 addToCart={addToCart}
                 toggleWishlist={toggleWishlist}
                 wishlist={wishlist}
@@ -465,12 +494,34 @@ export default function App() {
           )}
         </main>
       )}
+      {page === "rail" && (
+        <main className="store-rail-page">
+          {isRailCategory ? (
+            <Suspense fallback={<div className="app-route-loading" role="status">Loading clothing rail…</div>}>
+              <Rail
+                key={selectedCategory}
+                category={selectedCategory}
+                products={storefrontProducts}
+                onClose={() => navigate("/")}
+                onShopAll={() => navigate(`/products?category=${encodeURIComponent(selectedCategory)}`)}
+                addToCart={addToCart}
+                buyNow={buyNow}
+              />
+            </Suspense>
+          ) : (
+            <section className="store-rail-not-found" role="alert">
+              <h1>Choose a clothing category</h1>
+              <button type="button" onClick={() => navigate("/")}>Back to home</button>
+            </section>
+          )}
+        </main>
+      )}
       <Suspense fallback={<main className="app-route-loading" aria-busy="true" />}>
       {page === "products" && (
         <ListingPage
           key={`${searchQuery}-${selectedCategory}-${selectedDiscount}-${showAllProducts}-${initialSort}`}
           go={navigate}
-          catalogProducts={products}
+          catalogProducts={storefrontProducts}
           addToCart={addToCart}
           toggleWishlist={toggleWishlist}
           wishlist={wishlist}
@@ -481,22 +532,29 @@ export default function App() {
         />
       )}
       {page === "product" && (
-        <ProductPage
-          key={product.id}
-          item={product}
-          products={products}
-          go={navigate}
-          addToCart={addToCart}
-          buyNow={buyNow}
-          isWishlisted={wishlist.includes(product.id)}
-          toggleWishlist={() => toggleWishlist(product)}
-          customer={customer}
-        />
+        product ? (
+          <ProductPage
+            key={product.id}
+            item={product}
+            products={storefrontProducts}
+            go={navigate}
+            addToCart={addToCart}
+            buyNow={buyNow}
+            isWishlisted={wishlist.includes(product.id)}
+            toggleWishlist={() => toggleWishlist(product)}
+            customer={customer}
+          />
+        ) : (
+          <main className="store-rail-not-found" role={catalogLoaded ? "alert" : "status"}>
+            <h1>{catalogLoaded ? "Product not found" : "Loading product…"}</h1>
+            {catalogLoaded && <button type="button" onClick={() => navigate("/products")}>Browse products</button>}
+          </main>
+        )
       )}
       {page === "cart" && (
         <CartPage
           items={cart.map((item) => {
-            const currentProduct = products.find((product) => product.id === item.id);
+            const currentProduct = storefrontProducts.find((product) => product.id === item.id);
             return currentProduct
               ? { ...item, stock: currentProduct.stock, stockStatus: currentProduct.stockStatus }
               : item;

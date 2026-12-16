@@ -25,9 +25,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { COLORS, inr } from "../data.js";
+import { COLORS, inr, isStorefrontProduct } from "../data.js";
 import CarouselManager from "./CarouselManager.jsx";
-import AdminHangerMediaManager from "./AdminHangerMediaManager.jsx";
 import AdminLogin from "./AdminLogin.jsx";
 import {
   CategoriesManager,
@@ -64,7 +63,6 @@ import "./AdminPage.css";
 
 const departments = ["Men", "Women", "Kids", "New Born", "Accessories"];
 const MAX_PRODUCT_IMAGES = 7;
-const PRODUCT_TABLE_PAGE_SIZE = 30;
 const PRODUCT_IMAGE_SLOTS = ["front", "left", "right", "back", "detail1", "detail2", "detail3"];
 const EXTRA_PRODUCT_COLORS = [
   { name: "Black", hex: "#171717" },
@@ -106,8 +104,8 @@ const EXTRA_PRODUCT_COLORS = [
   { name: "Lime", hex: "#a5c83b" },
   { name: "Forest Green", hex: "#285b3c" },
   { name: "Coral", hex: "#f27669" },
-  { name: "Gold", hex: "#c5a044" },
-  { name: "Rose Gold", hex: "#b76e79" },
+  { name: "Silver", hex: "#c0c0c0" },
+  { name: "Pink", hex: "#b76e79" },
 ];
 
 function getProductImages(product) {
@@ -161,7 +159,7 @@ function ProductDialog({ product, categories, onClose, onSave }) {
     product?.availableColors?.length
       ? product.availableColors
       : product
-        ? legacyColorOptions
+        ? product.needsProductDetails ? [] : legacyColorOptions
         : [COLORS[0]]
   ));
   const selectableColors = [...colorOptions, ...customColors];
@@ -275,6 +273,7 @@ function ProductDialog({ product, categories, onClose, onSave }) {
     const price = Number(form.get("price"));
     const mrp = Number(form.get("mrp")) || price;
     const stockValue = String(form.get("stock") || "").trim();
+    const publish = form.get("publish") === "on";
     const sizes = [...new Set(String(form.get("sizes") || "")
       .split(",")
       .map((size) => size.trim())
@@ -284,8 +283,13 @@ function ProductDialog({ product, categories, onClose, onSave }) {
       setFormError("Add a product name, category, and valid price to continue.");
       return;
     }
-    if (!availableColors.length || !sizes.length) {
+    if (publish && (!availableColors.length || !sizes.length)) {
       setFormError("Choose at least one colour and enter at least one available size.");
+      return;
+    }
+    if (product?.needsProductDetails && publish &&
+        (name === product.seedName || price === product.seedPrice)) {
+      setFormError("Enter the garment's real product name and selling price before publishing it.");
       return;
     }
     if (mrp < price) {
@@ -355,6 +359,11 @@ function ProductDialog({ product, categories, onClose, onSave }) {
         color: primaryColor,
         availableColors,
         sizes,
+        isDraft: !publish,
+        needsProductDetails: Boolean(product?.needsProductDetails &&
+          (name === product.seedName || price === product.seedPrice)),
+        seedName: product?.needsProductDetails && !publish ? product.seedName : undefined,
+        seedPrice: product?.needsProductDetails && !publish ? product.seedPrice : undefined,
         rating: product?.rating || 0,
         reviews: product?.reviews || 0,
         popularity: product?.popularity || 0,
@@ -395,6 +404,13 @@ function ProductDialog({ product, categories, onClose, onSave }) {
           </button>
         </div>
         <form className="admin-product-form" onSubmit={submit}>
+          {product?.isDraft && (
+            <p className="admin-draft-guidance">
+              {product.hangerAsset && product.needsProductDetails
+                ? "This sample listing is visible on the storefront. Add accurate product details before publishing it as final."
+                : "This garment is a draft. Add accurate product details before publishing it."}
+            </p>
+          )}
           <label>
             Product name
             <input name="name" defaultValue={product?.name || ""} maxLength="100" required autoFocus />
@@ -420,9 +436,19 @@ function ProductDialog({ product, categories, onClose, onSave }) {
             </label>
             <label>
               Original price (₹)
-              <input name="mrp" type="number" min="1" step="1" defaultValue={product?.mrp || ""} />
+              <input
+                name="mrp"
+                type="number"
+                min="1"
+                step="1"
+                defaultValue={product?.needsProductDetails ? "" : product?.mrp || ""}
+              />
             </label>
           </div>
+          <label className="admin-publish-toggle">
+            <input name="publish" type="checkbox" defaultChecked={!product?.isDraft} disabled={saving} />
+            <span>{product?.needsProductDetails ? "Publish as a final listing" : "Publish on the storefront"}</span>
+          </label>
           <div className="admin-variant-field">
             <span>Available colours</span>
             <div className="admin-color-options" role="group" aria-label="Available product colours">
@@ -471,10 +497,9 @@ function ProductDialog({ product, categories, onClose, onSave }) {
             Available sizes <span className="admin-label-optional">Separate sizes with commas</span>
             <input
               name="sizes"
-              defaultValue={(product?.sizes || ["S", "M", "L", "XL"]).join(", ")}
+              defaultValue={(product?.sizes || (product?.needsProductDetails ? [] : ["S", "M", "L", "XL"])).join(", ")}
               maxLength="200"
               placeholder="S, M, L, XL"
-              required
             />
           </label>
           <div className="admin-product-image-field">
@@ -557,13 +582,14 @@ function ProductDialog({ product, categories, onClose, onSave }) {
 
 function exportProducts(products) {
   const rows = [
-    ["Product", "Department", "Price (INR)", "Original price (INR)", "Stock"],
+    ["Product", "Department", "Price (INR)", "Original price (INR)", "Stock", "Status"],
     ...products.map((product) => [
       product.name,
       product.category,
-      product.price,
-      product.mrp,
+      product.isDraft ? "" : product.price,
+      product.isDraft ? "" : product.mrp,
       product.stock ?? "",
+      product.isDraft ? "Draft" : "Published",
     ]),
   ];
   const csv = rows
@@ -579,20 +605,19 @@ function exportProducts(products) {
 
 export default function AdminPage({
   products,
+  bootstrapProducts = [],
+  bootstrapHangerProducts = [],
   onProductsChange,
   onProductSave,
   carouselSlides,
   onCarouselSlidesChange,
   onProductsLoaded,
   onCarouselLoaded,
-  aiHangerMedia,
-  onAiHangerMediaChange,
   go,
 }) {
   const [activeView, setActiveView] = useState("overview");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All departments");
-  const [visibleProductCount, setVisibleProductCount] = useState(PRODUCT_TABLE_PAGE_SIZE);
   const [editingProduct, setEditingProduct] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -621,8 +646,9 @@ export default function AdminPage({
   };
 
   const getBootstrapData = () => ({
-    products,
+    products: products.length ? products : bootstrapProducts,
     categories: managedCategories,
+    hangerProducts: bootstrapHangerProducts,
     carousel: carouselSlides.map(({ imageBlob, ...slide }) => slide),
   });
 
@@ -671,13 +697,9 @@ export default function AdminPage({
       (!term || `${product.name} ${product.category}`.toLowerCase().includes(term))
     )).sort((a, b) => b.id - a.id);
   }, [categoryFilter, products, query]);
-  useEffect(() => {
-    setVisibleProductCount(PRODUCT_TABLE_PAGE_SIZE);
-  }, [categoryFilter, query]);
-  const visibleProducts = filteredProducts.slice(0, visibleProductCount);
   const departmentCounts = useMemo(() => {
     const counts = new Map(categories.map((name) => [name, 0]));
-    products.forEach((product) => {
+    products.filter(isStorefrontProduct).forEach((product) => {
       counts.set(product.category, (counts.get(product.category) || 0) + 1);
     });
     return categories.map((name) => ({ name, count: counts.get(name) || 0 }));
@@ -688,14 +710,24 @@ export default function AdminPage({
     0,
   );
   const lowStockCount = summary?.lowStockCount ?? products.filter(
-    (product) => Number.isInteger(product.stock) && product.stock <= 5,
+    (product) => isStorefrontProduct(product) && Number.isInteger(product.stock) && product.stock <= 5,
   ).length;
+  const draftCount = products.filter((product) => product.isDraft).length;
+  const sampleDraftCount = products.filter((product) =>
+    product.isDraft && product.hangerAsset && product.needsProductDetails,
+  ).length;
+  const hiddenDraftCount = draftCount - sampleDraftCount;
+  const storefrontProductCount = products.filter(isStorefrontProduct).length;
   const paidSales = summary?.paidSales ?? 0;
   const customerCount = summary?.customerCount ?? customers.length;
 
   const saveProduct = async (nextProduct) => {
     const saved = await onProductSave(nextProduct, editingProduct?.id);
-    setNotice(editingProduct ? "Product details saved." : "Product added to the catalogue.");
+    setNotice(nextProduct.isDraft
+      ? nextProduct.hangerAsset && nextProduct.needsProductDetails
+        ? "Sample listing saved. Complete its details before publishing it as final."
+        : "Draft saved. Publish it after completing its product details."
+      : editingProduct ? "Product details saved." : "Product added to the catalogue.");
     setEditingProduct(null);
     getAdminSummary()
       .then(setSummary)
@@ -780,10 +812,6 @@ export default function AdminPage({
   };
 
   const removeProduct = async (product) => {
-    if (products.length <= 1) {
-      setNotice("Keep at least one product in the catalogue.");
-      return;
-    }
     if (!window.confirm(`Remove "${product.name}" from the catalogue?`)) return;
     try {
       await onProductsChange(products.filter((item) => item.id !== product.id));
@@ -813,7 +841,6 @@ export default function AdminPage({
     { id: "products", label: "Products", icon: Shirt, count: products.length },
     { id: "categories", label: "Categories", icon: Boxes, count: categories.length },
     { id: "carousel", label: "Homepage carousel", icon: Images, count: `${carouselSlides.length}/8` },
-    { id: "hanger", label: "AI hanger media", icon: ImagePlus },
     { id: "orders", label: "Order management", icon: ShoppingBag, count: orders.length },
     { id: "customers", label: "Customers", icon: Users, count: customerCount },
     { id: "returns", label: "Returns & exchanges", icon: RotateCcw, count: customerRequests.length },
@@ -906,7 +933,7 @@ export default function AdminPage({
               <section className="admin-stat-grid" aria-label="Store summary">
                 <article className="admin-stat-card">
                   <div className="admin-stat-top"><span>CATALOGUE</span><i><Package size={17} /></i></div>
-                  <strong>{products.length}</strong><small>Products in store</small>
+                  <strong>{storefrontProductCount}</strong><small>Storefront products</small>
                   <div className="admin-stat-foot"><span>Across {categories.length} departments</span></div>
                 </article>
                 <article className="admin-stat-card">
@@ -954,7 +981,7 @@ export default function AdminPage({
                   </div>
                   {lowStockCount ? (
                     <ul className="admin-low-stock-list">
-                      {products.filter((product) => Number.isInteger(product.stock) && product.stock <= 5).slice(0, 4).map((product) => (
+                      {products.filter((product) => isStorefrontProduct(product) && Number.isInteger(product.stock) && product.stock <= 5).slice(0, 4).map((product) => (
                         <li key={product.id}>
                           <span className="admin-stock-initial">{product.name.slice(0, 1)}</span>
                           <span className="admin-low-stock-name"><b>{product.name}</b><small>{product.category}</small></span>
@@ -975,14 +1002,14 @@ export default function AdminPage({
                   <button className="admin-text-button" type="button" onClick={() => setActiveView("products")}>All products <ChevronRight size={15} /></button>
                 </div>
                 <div className="admin-recent-products">
-                  {[...products].sort((a, b) => b.id - a.id).slice(0, 4).map((product) => (
+                  {[...products].filter(isStorefrontProduct).sort((a, b) => b.id - a.id).slice(0, 4).map((product) => (
                     <button type="button" className="admin-recent-product" key={product.id} onClick={() => { openEditProduct(product); }}>
                       <span className="admin-mini-product-image">{product.image ? <img src={product.image} alt="" /> : <Shirt size={19} />}</span>
                       <span><b>{product.name}</b><small>{product.category}</small></span>
                       <strong>{inr(product.price)}</strong>
                     </button>
                   ))}
-                  {!products.length && <p className="admin-empty-copy">Your catalogue is empty. Add a product to get started.</p>}
+                  {!products.some(isStorefrontProduct) && <p className="admin-empty-copy">Your storefront has no visible products yet. Add a product to get started.</p>}
                 </div>
               </section>
             </>
@@ -1021,16 +1048,27 @@ export default function AdminPage({
                   <table className="admin-product-table">
                     <thead><tr><th>PRODUCT</th><th>DEPARTMENT</th><th>PRICE</th><th>STOCK</th><th><span className="admin-visually-hidden">Actions</span></th></tr></thead>
                     <tbody>
-                      {visibleProducts.map((product) => (
+                      {filteredProducts.map((product) => (
                         <tr key={product.id}>
                           <td>
                             <div className="admin-table-product">
-                              <span className="admin-table-image">{product.image ? <img src={product.image} alt="" /> : <Shirt size={19} />}</span>
-                              <span><b>{product.name}</b><small>RG-{String(product.id).padStart(4, "0")}</small></span>
+                              <span className="admin-table-image">{product.image ? <img src={product.image} alt="" loading="lazy" decoding="async" /> : <Shirt size={19} />}</span>
+                              <span>
+                                <b>{product.name}</b>
+                                <small>{product.isDraft
+                                  ? isStorefrontProduct(product)
+                                    ? "Sample listing · add details to publish as final"
+                                    : "Draft · hidden from storefront"
+                                  : `RG-${String(product.id).padStart(4, "0")}`}</small>
+                              </span>
                             </div>
                           </td>
                           <td><span className="admin-category-pill">{product.category}</span></td>
-                          <td><strong>{inr(product.price)}</strong>{product.mrp > product.price && <small className="admin-table-mrp">{inr(product.mrp)}</small>}</td>
+                          <td>{product.isDraft
+                            ? isStorefrontProduct(product)
+                              ? <><strong>{inr(product.price)}</strong><small className="admin-table-mrp">Sample price</small></>
+                              : <span className="admin-stock-untracked">Add price before publishing</span>
+                            : <><strong>{inr(product.price)}</strong>{product.mrp > product.price && <small className="admin-table-mrp">{inr(product.mrp)}</small>}</>}</td>
                           <td>
                             {Number.isInteger(product.stock) ? (
                               <span className={`admin-stock-status${product.stock <= 5 ? " is-low" : ""}`}>
@@ -1052,34 +1090,22 @@ export default function AdminPage({
                     </tbody>
                   </table>
                 </div>
-                {visibleProducts.length < filteredProducts.length && (
-                  <button
-                    className="admin-secondary-button admin-load-more"
-                    type="button"
-                    onClick={() => setVisibleProductCount((count) => count + PRODUCT_TABLE_PAGE_SIZE)}
-                  >
-                    Load more products
-                  </button>
-                )}
               </section>
+              {sampleDraftCount > 0 && (
+                <p className="admin-catalogue-footnote">
+                  <CircleAlert size={15} /> {sampleDraftCount} imported hanger garment{sampleDraftCount === 1 ? "" : "s"} are visible with sample details. Update their information before publishing them as final listings.
+                </p>
+              )}
+              {hiddenDraftCount > 0 && (
+                <p className="admin-catalogue-footnote">
+                  <CircleAlert size={15} /> {hiddenDraftCount} draft product{hiddenDraftCount === 1 ? "" : "s"} remain hidden from the storefront.
+                </p>
+              )}
               <p className="admin-catalogue-footnote"><CircleAlert size={15} /> When stock is tracked, checkout checks availability and deducts stock after a confirmed payment.</p>
             </>
           )}
 
           {activeView === "orders" && <OrdersManager orders={orders} products={products} onOrdersChange={saveOrders} />}
-
-          {activeView === "hanger" && (
-            <>
-              <div className="admin-page-heading">
-                <div>
-                  <span className="admin-overline">STOREFRONT MEDIA</span>
-                  <h1>Hanger <span>GIFs</span></h1>
-                  <p>Manage the GIF animations displayed on the storefront.</p>
-                </div>
-              </div>
-              <AdminHangerMediaManager media={aiHangerMedia} onMediaChange={onAiHangerMediaChange} />
-            </>
-          )}
 
           {activeView === "customers" && <CustomersManager customers={customers} />}
           {activeView === "returns" && <CustomerRequestsManager requests={customerRequests} onSave={updateCustomerRequest} />}

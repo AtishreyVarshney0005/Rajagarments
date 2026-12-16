@@ -29,15 +29,14 @@ async function saveOptimizedProductImage(buffer, extension) {
   const { width } = await sharp(orientedBuffer).metadata();
   const optimizedBuffer = await sharp(orientedBuffer)
     .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82, effort: 5 })
+    .webp({ quality: 82, effort: 3 })
     .toBuffer();
   const useWebp = optimizedBuffer.length < buffer.length;
   const outputExtension = useWebp ? ".webp" : extension;
   const outputBuffer = useWebp ? optimizedBuffer : buffer;
   const fileName = `${imageId}${outputExtension}`;
-  await saveProductImage(fileName, outputBuffer, imageContentType(outputExtension));
 
-  const imageSrcSet = [];
+  const responsiveVariants = [];
   if (width) {
     const responsiveWidths = [...new Set([
       ...PRODUCT_IMAGE_WIDTHS,
@@ -46,17 +45,28 @@ async function saveOptimizedProductImage(buffer, extension) {
     for (const targetWidth of responsiveWidths) {
       const variant = await sharp(orientedBuffer)
         .resize({ width: targetWidth, withoutEnlargement: true })
-        .webp({ quality: 78, effort: 5 })
+        .webp({ quality: 78, effort: 3 })
         .toBuffer();
       const variantName = `${imageId}-${targetWidth}.webp`;
-      await saveProductImage(variantName, variant, "image/webp");
-      imageSrcSet.push(`/uploads/products/${variantName} ${targetWidth}w`);
+      responsiveVariants.push({ targetWidth, variantName, variant });
     }
   }
 
+  await Promise.all([
+    saveProductImage(fileName, outputBuffer, imageContentType(outputExtension)),
+    ...responsiveVariants.map(({ variantName, variant }) =>
+      saveProductImage(variantName, variant, "image/webp")),
+  ]);
+
   return {
     image: `/uploads/products/${fileName}`,
-    ...(imageSrcSet.length ? { imageSrcSet: imageSrcSet.join(", ") } : {}),
+    ...(responsiveVariants.length
+      ? {
+          imageSrcSet: responsiveVariants
+            .map(({ targetWidth, variantName }) => `/uploads/products/${variantName} ${targetWidth}w`)
+            .join(", "),
+        }
+      : {}),
   };
 }
 
@@ -102,6 +112,8 @@ function isValidProductImage(image) {
   return typeof image === "string" &&
     (/^https?:\/\//i.test(image) ||
       /^\/(?:assets|src\/assets)\/[A-Za-z0-9_./-]+\.(?:jpg|jpeg|png|webp|gif|avif)$/i.test(image) ||
+      /^\/(?:Men|Women|Kids)%20Cloth\/[1-9]\d*\.webp$/i.test(image) ||
+      /^\/New%20Born%20Cloth\/[1-9]\d*\.webp$/i.test(image) ||
       /^\/uploads\/products\/[a-f0-9-]{36}\.(?:jpg|png|webp|gif|avif)$/i.test(image));
 }
 
@@ -153,6 +165,11 @@ function normalizeProduct(product) {
   }
   if (typeof product.image === "string" && product.image.length > 2048) {
     throw new Error(`Product "${name}" image URL is too long.`);
+  }
+  for (const field of ["isDraft", "hangerAsset", "needsProductDetails"]) {
+    if (product[field] !== undefined && typeof product[field] !== "boolean") {
+      throw new Error(`Product "${name}" has an invalid ${field} value.`);
+    }
   }
   for (const field of ["video"]) {
     if (product[field] !== undefined && product[field] !== null && typeof product[field] !== "string") {
@@ -367,19 +384,97 @@ export async function replaceCategories(categories) {
   return (await (getCategories()));
 }
 
-export async function seedCatalog({ products = [], categories = [] }) {
-  const productCount = (await (db.prepare("SELECT COUNT(*) AS count FROM products").get())).count;
-  if (productCount > 0) return { seeded: false, products: (await (getProducts())), categories: (await (getCategories())) };
+const DEFAULT_CATALOG_IMPORT_KEY = "default_catalog_bootstrap_v1";
+const HANGER_IMPORT_KEY = "legacy_hanger_products_v1";
 
-  if (!Array.isArray(products) || products.length > MAX_PRODUCTS || !Array.isArray(categories) || categories.length > 100) {
-    throw new Error("Initial catalog is invalid.");
+async function seedHangerProducts(products) {
+  if (!Array.isArray(products) || products.length > MAX_PRODUCTS) {
+    throw new Error("Initial hanger products are invalid.");
   }
-  const categoryNames = [...new Set([...DEFAULT_CATEGORIES, ...categories.map((item) => typeof item === "string" ? item : item?.name)])]
-    .filter((name) => typeof name === "string" && name.trim());
-  (await (withTransaction(async () => {
-    for (const name of categoryNames) await ensureCategory(name);
+  if (!products.length) return false;
+
+  const seeded = await withTransaction(async () => {
+    const claim = await db.prepare(`
+      INSERT INTO storefront_settings(key, value)
+      VALUES (?, 'complete')
+      ON CONFLICT(key) DO NOTHING
+    `).run(HANGER_IMPORT_KEY);
+    if (claim.changes === 0) return false;
+
+    const { count } = await db.prepare("SELECT COUNT(*) AS count FROM products").get();
+    if (Number(count) + products.length > MAX_PRODUCTS) {
+      throw new Error(`The catalogue cannot contain more than ${MAX_PRODUCTS} products.`);
+    }
     for (const product of products) await insertProduct(product);
-  })));
-  await db.syncIdentity("products");
-  return { seeded: products.length > 0, products: (await (getProducts())), categories: (await (getCategories())) };
+    return true;
+  });
+
+  if (seeded) await db.syncIdentity("products");
+  return seeded;
+}
+
+async function setDraftSampleInventory() {
+  const products = await getProducts();
+  for (const product of products) {
+    if (!product.isDraft || !product.hangerAsset || !product.needsProductDetails) continue;
+
+    const needsSamplePrice = product.price === 1 && product.seedPrice === 1;
+    const needsSampleStock = product.stock === null || product.stock === undefined;
+    if (!needsSamplePrice && !needsSampleStock) continue;
+
+    const price = needsSamplePrice
+      ? 500 + ((product.id * 137) % 1501)
+      : product.price;
+    await saveProduct({
+      ...product,
+      price,
+      mrp: needsSamplePrice ? Math.max(price, product.mrp) : product.mrp,
+      stock: needsSampleStock ? 5 + ((product.id * 7) % 8) : product.stock,
+      ...(needsSamplePrice ? { seedPrice: price } : {}),
+    });
+  }
+}
+
+export async function seedCatalog({ products = [], categories = [], hangerProducts = [] }) {
+  const productCount = (await (db.prepare("SELECT COUNT(*) AS count FROM products").get())).count;
+
+  let seeded = false;
+  const defaultCatalogImport = await db.prepare(
+    "SELECT value FROM storefront_settings WHERE key = ?",
+  ).get(DEFAULT_CATALOG_IMPORT_KEY);
+  if (Number(productCount) > 0 && !defaultCatalogImport) {
+    await db.prepare(`
+      INSERT INTO storefront_settings(key, value)
+      VALUES (?, 'complete')
+      ON CONFLICT(key) DO NOTHING
+    `).run(DEFAULT_CATALOG_IMPORT_KEY);
+  } else if (Number(productCount) === 0 && !defaultCatalogImport) {
+    if (!Array.isArray(products) || products.length > MAX_PRODUCTS || !Array.isArray(categories) || categories.length > 100) {
+      throw new Error("Initial catalog is invalid.");
+    }
+    const categoryNames = [...new Set([
+      ...DEFAULT_CATEGORIES,
+      ...categories.map((item) => typeof item === "string" ? item : item?.name),
+    ])].filter((name) => typeof name === "string" && name.trim());
+    const initialCatalogSeeded = await withTransaction(async () => {
+      const claim = await db.prepare(`
+        INSERT INTO storefront_settings(key, value)
+        VALUES (?, 'complete')
+        ON CONFLICT(key) DO NOTHING
+      `).run(DEFAULT_CATALOG_IMPORT_KEY);
+      if (claim.changes === 0) return false;
+
+      const { count } = await db.prepare("SELECT COUNT(*) AS count FROM products").get();
+      if (Number(count) > 0) return false;
+      for (const name of categoryNames) await ensureCategory(name);
+      for (const product of products) await insertProduct(product);
+      return products.length > 0;
+    });
+    if (initialCatalogSeeded) await db.syncIdentity("products");
+    seeded = initialCatalogSeeded;
+  }
+
+  seeded = await seedHangerProducts(hangerProducts) || seeded;
+  await setDraftSampleInventory();
+  return { seeded, products: (await (getProducts())), categories: (await (getCategories())) };
 }

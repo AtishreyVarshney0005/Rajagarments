@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import "./Header.css";
 import { inr } from "../data.js";
 import { ProductImage } from "./ProductImage.jsx";
-import { Heart, Menu, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { ChevronDown, Heart, Menu, Search, ShoppingBag, UserRound, X } from "lucide-react";
 
 export default function Header({ go, cartCount, wishCount, products, customer, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -67,7 +67,6 @@ export default function Header({ go, cartCount, wishCount, products, customer, o
       items: ["Bodysuits", "Rompers", "Newborn Sets", "Caps", "Socks"],
     },
     { label: "New In", items: ["Latest Arrivals", "Trending Styles", "Festive Collection"] },
-    { label: "Collections", items: ["Wedding", "Festive", "Everyday", "Party Wear"] },
     { label: "Sale", items: ["View All Sale Styles"] },
   ];
   const categoryLabels = ["Men", "Women", "Kids", "New Born"];
@@ -129,7 +128,8 @@ export default function Header({ go, cartCount, wishCount, products, customer, o
         >
           <img className="brand-logo" src="/logo.webp" alt="" />
           <span className="brand-copy">
-
+            <b>RAJA GARMENTS</b>
+            <small>ETHNIC WEAR</small>
           </span>
         </button>
         <nav
@@ -137,11 +137,6 @@ export default function Header({ go, cartCount, wishCount, products, customer, o
           className={`main-nav${menuOpen ? " open" : ""}`}
           aria-label="Main navigation"
         >
-          <div className="nav-item">
-            <button className="nav-trigger" onClick={() => navigate("/")}>
-              Home
-            </button>
-          </div>
           {links.map((link) => (
             <div className={`nav-item${activeMenu === link.label ? " expanded" : ""}`} key={link.label}>
               <button
@@ -150,7 +145,8 @@ export default function Header({ go, cartCount, wishCount, products, customer, o
                 aria-haspopup="true"
                 onClick={() => setActiveMenu(activeMenu === link.label ? null : link.label)}
               >
-                {link.label}
+                <span>{link.label}</span>
+                <ChevronDown className="nav-chevron" aria-hidden="true" />
               </button>
               <div className="nav-dropdown">
                 <span className="nav-dropdown-title">Shop {link.label}</span>

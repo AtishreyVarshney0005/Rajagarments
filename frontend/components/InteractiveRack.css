@@ -1,7 +1,7 @@
 .interactive-rack {
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  padding: clamp(52px, 6.5vw, 92px) 0 42px;
+  padding: 0 0 42px;
   overflow: hidden;
   background:
     radial-gradient(ellipse at 50% 42%, rgba(255, 255, 255, .9), transparent 48%),
@@ -32,7 +32,7 @@
   align-items: center;
   gap: 10px;
   margin: 0 0 13px;
-  color: #9a8562;
+  color: #777777;
   font-size: 9px;
   letter-spacing: .2em;
 }
@@ -40,7 +40,7 @@
 .rack-eyebrow::before {
   width: 28px;
   height: 1px;
-  background: #c9b58e;
+  background: #c7c7c7;
   content: "";
 }
 
@@ -53,7 +53,7 @@
 }
 
 .rack-heading h2 em {
-  color: #a48a60;
+  color: #777777;
   font-weight: 400;
 }
 
@@ -80,7 +80,7 @@
 .rack-collection-note span {
   width: 30px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, #c9b58e);
+  background: linear-gradient(90deg, transparent, #c7c7c7);
 }
 
 .rack-collection-note span:last-child {
@@ -93,7 +93,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  scrollbar-color: #c9b58e transparent;
+  scrollbar-color: #c7c7c7 transparent;
   scrollbar-width: thin;
   scroll-padding-inline: max(7vw, calc((100vw - 1280px) / 2));
   scroll-snap-type: x proximity;
@@ -141,7 +141,7 @@
   height: 7px;
   border: 1px solid rgba(171, 145, 98, .62);
   border-radius: 8px;
-  background: linear-gradient(180deg, #f5ebd7 0%, #cbb58d 44%, #a88d60 55%, #f1e4ca 100%);
+  background: linear-gradient(180deg, #f2f2f2 0%, #c7c7c7 44%, #777777 55%, #eeeeee 100%);
   box-shadow: 0 3px 6px rgba(77, 59, 34, .18), inset 0 1px 1px rgba(255, 255, 255, .85);
   pointer-events: none;
 }
@@ -229,7 +229,7 @@
   border: 1.5px solid #a48d65;
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
-  background: linear-gradient(90deg, #e6d8bc, #fffaf0, #bba477);
+  background: linear-gradient(90deg, #dedede, #ffffff, #aaaaaa);
   content: "";
   transform: translateX(-50%);
   transition: border-color .35s ease;
@@ -248,13 +248,13 @@
 
 .rack-garment:hover .rack-hanger,
 .rack-garment:focus-visible .rack-hanger {
-  border-color: #bd9f69;
+  border-color: #a6a6a6;
   filter: drop-shadow(0 3px 4px rgba(107, 84, 47, .24));
 }
 
 .rack-garment:hover .rack-hanger::before,
 .rack-garment:focus-visible .rack-hanger::before {
-  border-color: #bd9f69;
+  border-color: #a6a6a6;
 }
 
 .rack-garment-image {

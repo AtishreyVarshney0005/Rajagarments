@@ -15,7 +15,8 @@ export default function ProductPage({
   customer,
   go,
 }) {
-  const [size, setSize] = useState(item.sizes.includes("M") ? "M" : item.sizes[0]);
+  const sizes = Array.isArray(item.sizes) && item.sizes.length ? item.sizes : ["One size"];
+  const [size, setSize] = useState(sizes.includes("M") ? "M" : sizes[0]);
   const productColors = Array.isArray(item.availableColors) && item.availableColors.length
     ? item.availableColors
     : COLORS;
@@ -267,7 +268,7 @@ export default function ProductPage({
             <a href="#size-guide">Size guide <span aria-hidden="true">↗</span></a>
           </div>
           <div className="product-size-options" role="group" aria-label="Select size">
-            {item.sizes.map((itemSize) => (
+            {sizes.map((itemSize) => (
               <button
                 key={itemSize}
                 type="button"
@@ -343,7 +344,7 @@ export default function ProductPage({
         <details id="size-guide">
           <summary><span>02</span> Size guide</summary>
           <div className="product-accordion-content">
-            <p>Available sizes: <strong>{item.sizes.join(" · ")}</strong></p>
+            <p>Available sizes: <strong>{sizes.join(" · ")}</strong></p>
             <p>Choose your usual size for a familiar fit. If you are between sizes, consider the larger size. For children’s styles, check the age and measurements on the garment label.</p>
           </div>
         </details>

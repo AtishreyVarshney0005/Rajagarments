@@ -91,6 +91,10 @@ const port = Number(process.env.PORT || 3001);
 const secureCookies = process.env.NODE_ENV === "production";
 const appOrigin = process.env.APP_ORIGIN || "http://127.0.0.1:5173";
 
+function isStorefrontProduct(product) {
+  return !product.isDraft || (product.hangerAsset && product.needsProductDetails);
+}
+
 if (!process.env.ADMIN_USER_ID || !process.env.ADMIN_PASSWORD_HASH) {
   throw new Error("Set ADMIN_USER_ID and ADMIN_PASSWORD_HASH in backend/.env before starting the server.");
 }
@@ -297,7 +301,22 @@ app.get("/api/customer/orders/:orderNumber/invoice", requireCustomer, async (req
 });
 
 app.get("/api/storefront/catalog", async (request, response) => {
-  response.json({ products: (await (getProducts())), categories: (await (getCategories())).map((category) => category.name) });
+  const products = await getProducts();
+  const railCategories = new Set(["Men", "Women", "Kids", "New Born"]);
+  response.json({
+    products: products.filter(isStorefrontProduct),
+    hangerProducts: products
+      .filter((product) => railCategories.has(product.category) && (product.images?.front || product.image))
+      .map(({ id, name, category, image, images, hangerAsset }) => ({
+        id,
+        name,
+        category,
+        image,
+        images,
+        hangerAsset,
+      })),
+    categories: (await getCategories()).map((category) => category.name),
+  });
 });
 app.get("/api/storefront/carousel", async (request, response) => response.json((await (getCarouselSlides()))));
 app.get("/api/storefront/ai-hanger/media", async (request, response) => {
@@ -312,10 +331,17 @@ app.get("/robots.txt", (request, response) => {
 });
 app.get("/sitemap.xml", async (request, response, next) => {
   try {
-    const products = await getProducts();
+    const products = (await getProducts()).filter(isStorefrontProduct);
+    const categories = [...new Set(products
+      .map((product) => typeof product.category === "string" ? product.category.trim() : "")
+      .filter(Boolean))]
+      .sort((left, right) => left.localeCompare(right));
     const locations = [
       `${appOrigin}/`,
       `${appOrigin}/products`,
+      ...categories.map((category) =>
+        `${appOrigin}/products?category=${encodeURIComponent(category)}`,
+      ),
       ...products
         .filter((product) => Number.isSafeInteger(Number(product.id)) && Number(product.id) > 0)
         .map((product) => `${appOrigin}/products/${Number(product.id)}`),
@@ -342,6 +368,7 @@ app.post("/api/admin/bootstrap", requireOwner, async (request, response) => {
   const catalog = (await (seedCatalog({
     products: request.body?.products,
     categories: request.body?.categories,
+    hangerProducts: request.body?.hangerProducts,
   })));
   const carousel = await (await (seedCarouselSlides(request.body?.carousel)));
   response.json({

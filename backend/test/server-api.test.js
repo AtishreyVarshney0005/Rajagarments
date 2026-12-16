@@ -115,13 +115,77 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
       body: JSON.stringify({
         categories: ["Men"],
         products: [{ id: 1, name: "Test shirt", category: "Men", price: 1000, mrp: 1200 }],
+        hangerProducts: [{
+          name: "Men hanger garment 01",
+          type: "Men",
+          category: "Men",
+          price: 1,
+          mrp: 1,
+          stock: null,
+          image: "/Men%20Cloth/1.webp",
+          images: { front: "/Men%20Cloth/1.webp" },
+          isDraft: true,
+          hangerAsset: true,
+          needsProductDetails: true,
+          seedName: "Men hanger garment 01",
+          seedPrice: 1,
+        }],
         carousel: [{ id: "test-banner", image: "/assets/test.jpg", alt: "Test banner" }],
       }),
     });
     assert.equal(bootstrapResponse.status, 200);
     const bootstrap = await bootstrapResponse.json();
-    assert.equal(bootstrap.products.length, 1);
+    assert.equal(bootstrap.products.length, 2);
+    const sampleProduct = bootstrap.products.find((product) => product.hangerAsset);
+    assert.equal(sampleProduct.isDraft, true);
+    assert.ok(sampleProduct.price >= 500 && sampleProduct.price <= 2000);
+    assert.ok(sampleProduct.stock >= 5 && sampleProduct.stock <= 12);
     assert.equal(bootstrap.carousel.length, 1);
+
+    const repeatedBootstrapResponse = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({
+        categories: ["Men"],
+        products: [{ id: 1, name: "Test shirt", category: "Men", price: 1000, mrp: 1200 }],
+        hangerProducts: [{
+          name: "Men hanger garment 01",
+          type: "Men",
+          category: "Men",
+          price: 1,
+          mrp: 1,
+          stock: null,
+          image: "/Men%20Cloth/1.webp",
+          images: { front: "/Men%20Cloth/1.webp" },
+          isDraft: true,
+          hangerAsset: true,
+          needsProductDetails: true,
+          seedName: "Men hanger garment 01",
+          seedPrice: 1,
+        }],
+        carousel: [{ id: "test-banner", image: "/assets/test.jpg", alt: "Test banner" }],
+      }),
+    });
+    assert.equal(repeatedBootstrapResponse.status, 200);
+    assert.equal((await repeatedBootstrapResponse.json()).products.length, 2);
+
+    const robotsResponse = await fetch(`${baseUrl}/robots.txt`);
+    assert.equal(robotsResponse.status, 200);
+    assert.match(robotsResponse.headers.get("content-type"), /text\/plain/);
+    assert.match(await robotsResponse.text(), /Sitemap: http:\/\/127\.0\.0\.1:5173\/sitemap\.xml/);
+
+    const sitemapResponse = await fetch(`${baseUrl}/sitemap.xml`);
+    assert.equal(sitemapResponse.status, 200);
+    assert.match(sitemapResponse.headers.get("content-type"), /application\/xml/);
+    const sitemap = await sitemapResponse.text();
+    assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:5173\/products\?category=Men<\/loc>/);
+    assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:5173\/products\/1<\/loc>/);
+    assert.match(sitemap, /<loc>http:\/\/127\.0\.0\.1:5173\/products\/2<\/loc>/);
 
     const createProductResponse = await fetch(`${baseUrl}/api/admin/products`, {
       method: "POST",
@@ -157,7 +221,7 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     const savedProducts = await (await fetch(`${baseUrl}/api/admin/products`, {
       headers: { Cookie: ownerCookie },
     })).json();
-    assert.equal(savedProducts.length, 2);
+    assert.equal(savedProducts.length, 3);
 
     const customerCsrfResponse = await fetch(`${baseUrl}/api/auth/csrf`);
     const customerAnonymousCookie = customerCsrfResponse.headers.get("set-cookie").split(";")[0];
@@ -249,7 +313,58 @@ test("owner authentication protects admin APIs and bootstrap seeds storefront da
     assert.equal(uploadedImage.status, 200);
 
     const publicCatalog = await fetch(`${baseUrl}/api/storefront/catalog`);
-    assert.equal((await publicCatalog.json()).products[0].name, "Test shirt");
+    const storefront = await publicCatalog.json();
+    assert.equal(storefront.products[0].name, "Test shirt");
+    assert.equal(storefront.products.length, 3);
+    assert.equal(storefront.products.find((product) => product.hangerAsset)?.isDraft, true);
+    assert.equal(storefront.hangerProducts.length, 1);
+    assert.equal(storefront.hangerProducts[0].image, "/Men%20Cloth/1.webp");
+
+    const deleteDraftResponse = await fetch(`${baseUrl}/api/admin/products`, {
+      method: "PUT",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({
+        products: savedProducts.filter((product) => !product.hangerAsset),
+      }),
+    });
+    assert.equal(deleteDraftResponse.status, 200);
+    const afterDeleteBootstrap = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: "POST",
+      headers: {
+        Origin: "http://127.0.0.1:5173",
+        Cookie: ownerCookie,
+        "Content-Type": "application/json",
+        "X-CSRF-Token": login.csrfToken,
+      },
+      body: JSON.stringify({
+        categories: ["Men"],
+        products: [{ id: 1, name: "Test shirt", category: "Men", price: 1000, mrp: 1200 }],
+        hangerProducts: [{
+          name: "Men hanger garment 01",
+          type: "Men",
+          category: "Men",
+          price: 1,
+          mrp: 1,
+          stock: null,
+          image: "/Men%20Cloth/1.webp",
+          images: { front: "/Men%20Cloth/1.webp" },
+          isDraft: true,
+          hangerAsset: true,
+          needsProductDetails: true,
+          seedName: "Men hanger garment 01",
+          seedPrice: 1,
+        }],
+        carousel: [{ id: "test-banner", image: "/assets/test.jpg", alt: "Test banner" }],
+      }),
+    });
+    assert.equal(afterDeleteBootstrap.status, 200);
+    const adminAfterDelete = await afterDeleteBootstrap.json();
+    assert.equal(adminAfterDelete.products.some((product) => product.hangerAsset), false);
 
     const defaultHangerMedia = await fetch(`${baseUrl}/api/storefront/ai-hanger/media`);
     assert.deepEqual(await defaultHangerMedia.json(), { media: [] });

@@ -18,6 +18,10 @@ export const COLORS = [
   { name: "White", hex: "#f2f2ee" },
 ];
 
+export function isStorefrontProduct(product) {
+  return !product.isDraft || (product.hangerAsset && product.needsProductDetails);
+}
+
 const productImages = import.meta.glob("./assets/products/**/*.webp", {
   eager: true,
   import: "default",

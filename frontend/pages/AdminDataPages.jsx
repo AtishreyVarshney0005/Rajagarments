@@ -572,13 +572,13 @@ export function SupportTicketsManager({ tickets, onSave }) {
       <div className="admin-page-heading"><div><span className="admin-overline">CUSTOMER CARE</span><h1>Support tickets<span>.</span></h1><p>Respond to customer questions and update ticket status.</p></div></div>
       {notice && <div className="admin-notice" role="status">{notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={17} /></button></div>}
       <section className="admin-panel admin-data-panel"><div className="admin-table-scroll">
-        <table className="admin-product-table"><thead><tr><th>CUSTOMER</th><th>MESSAGE</th><th>STATUS / REPLY</th><th></th></tr></thead><tbody>
+        <table className="admin-product-table admin-support-table"><thead><tr><th>CUSTOMER</th><th>MESSAGE</th><th>STATUS / REPLY</th><th></th></tr></thead><tbody>
           {tickets.map((ticket) => <tr key={ticket.id}>
             <td><strong>#{ticket.id} · {ticket.customerName}</strong><small className="admin-order-customer">{ticket.customerEmail}</small></td>
-            <td><strong>{ticket.subject}</strong><small className="admin-order-product">{ticket.message}</small></td>
-            <td><select value={values[ticket.id]?.status || ticket.status} onChange={(event) => update(ticket.id, { status: event.target.value })}>
+            <td className="admin-support-message-cell"><strong>{ticket.subject}</strong><small className="admin-order-product admin-support-message">{ticket.message}</small></td>
+            <td><div className="admin-support-controls"><select value={values[ticket.id]?.status || ticket.status} onChange={(event) => update(ticket.id, { status: event.target.value })}>
               {["Open", "In progress", "Resolved", "Closed"].map((status) => <option key={status}>{status}</option>)}
-            </select><textarea aria-label="Reply to customer" placeholder="Reply to customer" value={values[ticket.id]?.adminReply ?? ticket.adminReply} onChange={(event) => update(ticket.id, { adminReply: event.target.value })} maxLength="3000" /></td>
+            </select><textarea aria-label="Reply to customer" placeholder="Reply to customer" value={values[ticket.id]?.adminReply ?? ticket.adminReply} onChange={(event) => update(ticket.id, { adminReply: event.target.value })} maxLength="3000" /></div></td>
             <td><button className="admin-row-action-button" type="button" onClick={() => save(ticket)}>Save</button></td>
           </tr>)}
           {!tickets.length && <tr><td colSpan="4"><div className="admin-no-results"><LifeBuoy size={23} /><b>No support tickets</b><span>Customer support requests will appear here.</span></div></td></tr>}

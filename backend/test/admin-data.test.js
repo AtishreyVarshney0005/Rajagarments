@@ -149,6 +149,19 @@ test("carousel storage rejects more than eight slides without changing saved dat
   assert.equal((await carousel.getCarouselSlides()).length, 1);
 });
 
+test("carousel storage accepts public image paths used by default storefront slides", async () => {
+  const imagePath = "/images/hero/festive-1600.webp";
+  const savedSlides = await carousel.replaceCarouselSlides([{
+    id: "public-image-test",
+    image: imagePath,
+    alt: "Festive collection banner",
+    sourceType: "url",
+  }], []);
+
+  assert.equal(savedSlides[0].image, imagePath);
+  assert.equal(savedSlides[0].sourceType, "url");
+});
+
 test("hanger media stores only GIFs and supports replacing, ordering, and deleting them", async () => {
   const firstGif = Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
   const replacementGif = Buffer.from("R0lGODdhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
@@ -230,4 +243,58 @@ test("customer accounts use email sign-in and appear in the admin customer list"
     email: "short@example.com",
     password: "short",
   }), /between 8 and 128 characters/);
+});
+
+test("catalog bootstrap does not recreate products after the last item is deleted", async () => {
+  await catalog.replaceProducts([]);
+  const bootstrapped = await catalog.seedCatalog({
+    categories: ["Men"],
+    products: [{ id: 1, name: "Old starter item", category: "Men", price: 1000, mrp: 1200 }],
+  });
+
+  assert.equal(bootstrapped.seeded, false);
+  assert.deepEqual(bootstrapped.products, []);
+});
+
+test("catalog bootstrap assigns stable sample prices and stock to draft hanger products", async () => {
+  const published = await catalog.saveProduct({
+    name: "Published shirt",
+    category: "Men",
+    price: 1350,
+    mrp: 1500,
+    stock: 17,
+  });
+  const hangerProduct = {
+    name: "Men hanger garment 01",
+    type: "Men",
+    category: "Men",
+    price: 1,
+    mrp: 1,
+    stock: null,
+    image: "/Men%20Cloth/1.webp",
+    images: { front: "/Men%20Cloth/1.webp" },
+    isDraft: true,
+    hangerAsset: true,
+    needsProductDetails: true,
+    seedName: "Men hanger garment 01",
+    seedPrice: 1,
+  };
+
+  await catalog.seedCatalog({ hangerProducts: [hangerProduct] });
+  const draft = (await catalog.getProducts()).find((product) => product.hangerAsset);
+  assert.ok(draft.price >= 500 && draft.price <= 2000);
+  assert.equal(draft.mrp, draft.price);
+  assert.ok(draft.stock >= 5 && draft.stock <= 12);
+  assert.equal(draft.seedPrice, draft.price);
+  assert.equal(draft.isDraft, true);
+
+  await catalog.seedCatalog({ hangerProducts: [hangerProduct] });
+  const repeatedDraft = (await catalog.getProducts()).find((product) => product.hangerAsset);
+  assert.equal(repeatedDraft.price, draft.price);
+  assert.equal(repeatedDraft.stock, draft.stock);
+
+  const unchangedPublished = (await catalog.getProducts()).find((product) => product.id === published.id);
+  assert.equal(unchangedPublished.price, 1350);
+  assert.equal(unchangedPublished.stock, 17);
+  assert.equal(unchangedPublished.isDraft, undefined);
 });

@@ -13,6 +13,7 @@ import {
   LockKeyhole,
   LogOut,
   MapPin,
+  MessageSquare,
   Package,
   Pencil,
   RefreshCw,
@@ -50,6 +51,7 @@ const sections = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "recent", label: "Recently Viewed", icon: Eye },
   { id: "reviews", label: "Product Reviews", icon: Heart },
+  { id: "feedback", label: "Store Feedback", icon: MessageSquare },
   { id: "support", label: "Help & Support", icon: Bell },
 ];
 
@@ -172,8 +174,6 @@ function LoginForm({ isSignup, setIsSignup, onLogin, onSignup }) {
 
   return (
     <section className="account-card">
-      <div className="account-icon"><UserRound aria-hidden="true" /></div>
-      <span className="account-eyebrow">YOUR RAJA ACCOUNT</span>
       <h1>{isSignup ? "Create your account." : "Welcome back."}</h1>
       <p>{isSignup ? "Sign up to keep your orders and favourites together." : "Sign in to manage your Raja Garments account."}</p>
       <form className="account-form" onSubmit={submit}>
@@ -300,8 +300,10 @@ export default function AccountPage({
       await action();
       await loadData();
       setNotice(successMessage);
+      return true;
     } catch (requestError) {
       setError(requestError.message || "The change could not be saved.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -630,6 +632,49 @@ export default function AccountPage({
               {!data?.reviews?.length && !deliveredProducts.length && <p className="account-empty">There are no delivered items available to review yet.</p>}
             </>}
 
+            {tab === "feedback" && <>
+              <div className="account-panel-heading">
+                <div><h2>Share your feedback</h2><p>Tell us about your experience shopping with Raja Garments. Our team will review your feedback.</p></div>
+                <button type="button" className="account-secondary" onClick={() => { setTab("reviews"); setError(""); setNotice(""); }}>Write a product review</button>
+              </div>
+              <form className="account-form account-feedback-form" onSubmit={async (event) => {
+                event.preventDefault();
+                const formElement = event.currentTarget;
+                const form = new FormData(formElement);
+                const rating = Number(form.get("rating"));
+                const message = String(form.get("feedback") || "").trim();
+                const submitted = await runAction(() => createCustomerTicket({
+                  subject: `Store feedback — ${rating}/5 stars`,
+                  message,
+                }), "Thank you for sharing your feedback.");
+                if (submitted) formElement.reset();
+              }}>
+                <label>How was your experience?
+                  <select name="rating" defaultValue="5" required>
+                    <option value="5">5 stars — Excellent</option>
+                    <option value="4">4 stars — Good</option>
+                    <option value="3">3 stars — It was okay</option>
+                    <option value="2">2 stars — Could be better</option>
+                    <option value="1">1 star — Poor</option>
+                  </select>
+                </label>
+                <label>Your feedback
+                  <textarea name="feedback" placeholder="Share what went well or how we can improve" maxLength="3000" required />
+                </label>
+                <button className="account-submit" type="submit" disabled={saving}>Send feedback</button>
+              </form>
+              {(data?.tickets || []).filter((ticket) => ticket.subject.startsWith("Store feedback — ")).map((ticket) => (
+                <article className="account-request-card" key={ticket.id}>
+                  <div><strong>{ticket.subject}</strong><Status>{ticket.status}</Status></div>
+                  <p>{ticket.message}</p>
+                  {ticket.adminReply && <small>Store reply: {ticket.adminReply}</small>}
+                </article>
+              ))}
+              {!(data?.tickets || []).some((ticket) => ticket.subject.startsWith("Store feedback — ")) && (
+                <p className="account-empty">Your submitted feedback will appear here.</p>
+              )}
+            </>}
+
             {tab === "support" && <>
               <div className="account-panel-heading"><div><h2>Customer support</h2><p>Send the store a support ticket; replies and status updates will show here.</p></div></div>
               <form className="account-form account-support-form" onSubmit={(event) => {
@@ -645,11 +690,11 @@ export default function AccountPage({
                 <label>How can we help?<textarea name="message" maxLength="3000" required /></label>
                 <button className="account-submit" type="submit" disabled={saving}>Create support ticket</button>
               </form>
-              {(data?.tickets || []).map((ticket) => <article className="account-request-card" key={ticket.id}>
+              {(data?.tickets || []).filter((ticket) => !ticket.subject.startsWith("Store feedback — ")).map((ticket) => <article className="account-request-card" key={ticket.id}>
                 <div><strong>#{ticket.id} · {ticket.subject}</strong><Status>{ticket.status}</Status></div>
                 <p>{ticket.message}</p>{ticket.adminReply && <small>Store reply: {ticket.adminReply}</small>}
               </article>)}
-              {!data?.tickets?.length && <p className="account-empty">You have not contacted support yet.</p>}
+              {!(data?.tickets || []).some((ticket) => !ticket.subject.startsWith("Store feedback — ")) && <p className="account-empty">You have not contacted support yet.</p>}
             </>}
           </section>
         </div>
